@@ -91,7 +91,7 @@ function ns.InitOptions()
 		"LRT_LOCK",
 		"lockPosition",
 		"Lock position",
-		"Turn this off to drag the handle and place the roll windows. Right-click is not used; lock from settings or /lrt unlock.",
+		"Turn this off to drag the purple handle and place the roll windows.",
 		function()
 			ns.ApplyLock()
 		end
