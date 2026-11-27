@@ -1,0 +1,74 @@
+# Loot Roll Tweaks
+
+Move the default Need / Greed windows, and list who rolled Need or Greed, their numbers, and who won, under each window.
+
+Target client: World of Warcraft **Forever**, release client (`_forever_`, `## Interface: 16001`). The old Forever beta (`_classic_beta_`) uses the same TOC and game type.
+
+## Features
+
+- Drag the Need / Greed stack after you turn **Lock position** off. Scale is in settings. The windows stay where you put them.
+- A list under each open window names who Need / Greed / Passed, their roll, and who won. Names use class colors. Forever two-part names stay intact.
+- `/lrt test` shows sample lists so you can place the stack without waiting for a drop.
+- One minimap launcher, via LibDBIcon when present, otherwise a built-in button. On by default. The addon compartment and `/lrt` open settings.
+- Disable **Need** and **LootRollMover**. This addon does both jobs; those two fight over the same frames.
+
+## Commands
+
+| Command | Effect |
+| --- | --- |
+| `/lrt`, `/lootroll` | Open the settings panel |
+| `/lrt unlock` | Toggle the drag handle |
+| `/lrt reset` | Restore the default spot |
+| `/lrt test` | Show or clear sample rolls |
+| `/lrt help` | List these commands |
+
+## Files
+
+Loaded in TOC order; modules communicate only through the shared `ns` table.
+
+| File | Concern |
+| --- | --- |
+| `Secrets.lua` | Secret-value guards, chat |
+| `Database.lua` | SavedVariables defaults, migrations, validation |
+| `Layout.lua` | Handle, scale, GroupLootFrame placement |
+| `Rolls.lua` | Loot history, names, row sort |
+| `List.lua` | Lists hung under each roll window |
+| `MinimapButton.lua` | LibDBIcon launcher or built-in button, addon compartment |
+| `Events.lua` | Event frame |
+| `Options.lua` | Settings panel, slash commands |
+
+## Development
+
+The repository lives outside the game folder; the AddOns entry is a
+directory junction to it:
+
+```
+mklink /J "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\LootRollTweaks" "D:\Repos\Joipov\LootRollTweaks"
+```
+
+The same link works under `_classic_beta_` if the old beta client is still installed.
+
+Static checks (no game client needed):
+
+```
+luacheck .            # .luacheckrc: Lua 5.1, explicit WoW globals
+luajit tests/run.lua  # or: lua5.1 tests/run.lua
+```
+
+LuaLS uses `.luarc.json` and Ketho's WoW API annotations. The repo-local
+`.annotations/` folder declares the Forever secret-value helpers those
+annotations lack.
+
+`assets/` is release media for CurseForge and Wago (screenshots, and a logo
+when one exists). The game does not load it, and it is not part of the addon
+zip. Do not delete it during cleanup.
+
+Local zip, with the addon folder at the root, written to `.release/`:
+
+```
+powershell -File package.ps1
+```
+
+Releases: push an annotated tag (`git tag -a 1.0.0 -m "1.0.0"`). The
+`Package and release` workflow runs BigWigsMods/packager, which reads the game
+version from the TOC and the manual changelog from `CHANGELOG.md`.
