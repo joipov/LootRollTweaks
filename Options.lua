@@ -60,7 +60,7 @@ function ns.InitOptions()
 		return checkbox, setting
 	end
 
-	local enabledCheckbox, enabledSetting = AddCheckbox(
+	local _, enabledSetting = AddCheckbox(
 		"LRT_ENABLED",
 		"enabled",
 		"Enable Loot Roll Tweaks",
@@ -69,15 +69,22 @@ function ns.InitOptions()
 			ns.SetEnabled()
 		end
 	)
-	AddCheckbox(
-		"LRT_SHOW_MINIMAP",
-		"showMinimapButton",
-		"Minimap button",
-		"Button on the minimap. Opens settings.",
-		function()
-			ns.UpdateMinimapButton()
+
+	-- Grey while the addon is off. Do not indent: SetParentInitializer makes
+	-- the next live row (Minimap) look like the parent of Lock, X, Y, etc.
+	local function GateOn(initializer)
+		if not initializer then
+			return
 		end
-	)
+		if initializer.AddModifyPredicate then
+			initializer:AddModifyPredicate(function()
+				return enabledSetting:GetValue()
+			end)
+		end
+		if initializer.AddEvaluateStateCVar then
+			initializer:AddEvaluateStateCVar("LRT_ENABLED")
+		end
+	end
 	local listsCheckbox = AddCheckbox(
 		"LRT_SHOW_LISTS",
 		"showLists",
@@ -91,12 +98,122 @@ function ns.InitOptions()
 		"LRT_LOCK",
 		"lockPosition",
 		"Lock position",
-		"Turn this off to drag the purple handle and place the roll windows.",
+		"Drag the area while this is off. Type X and Y here or on the unlocked mover. Sample rolls show where the windows will sit. Right-click it to lock.",
 		function()
 			ns.ApplyLock()
 		end
 	)
 	ns.lockSetting = lockSetting
+
+	local function AddPixelSetting(var, key, label, tooltip, lo, hi)
+		local setting = Settings.RegisterAddOnSetting(
+			category,
+			var,
+			key,
+			ns.db,
+			Settings.VarType.Number,
+			label,
+			ns.defaults[key]
+		)
+		setting:SetValueChangedCallback(function()
+			ns.db[key] = math.floor((tonumber(ns.db[key]) or ns.defaults[key]) + 0.5)
+			if ns.db[key] < lo then
+				ns.db[key] = lo
+			elseif ns.db[key] > hi then
+				ns.db[key] = hi
+			end
+			if ns.ApplyPosition then
+				ns.ApplyPosition()
+			end
+		end)
+		local control
+		local initializer
+		if Settings.CreateElementInitializer then
+			initializer = Settings.CreateElementInitializer("SettingsListElementTemplate", {
+				name = label,
+				tooltipText = tooltip,
+			})
+		end
+		if initializer and initializer.InitFrame then
+			local origInit = initializer.InitFrame
+			function initializer:InitFrame(frame)
+				origInit(self, frame)
+				local box = frame.pixelBox
+				if not box then
+					box = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+					box:SetAutoFocus(false)
+					box:SetSize(70, 20)
+					box:SetMaxLetters(7)
+					box:SetPoint("RIGHT", frame, "RIGHT", -16, 0)
+					box:SetFontObject(GameFontHighlightSmall)
+					box:SetJustifyH("CENTER")
+					local function Commit()
+						local n = tonumber(box:GetText())
+						if type(n) == "number" and n == n then
+							n = math.floor(n + 0.5)
+							if n < lo then
+								n = lo
+							elseif n > hi then
+								n = hi
+							end
+							setting:SetValue(n)
+						else
+							box:SetText(tostring(ns.db[key]))
+						end
+					end
+					box:SetScript("OnEnterPressed", function()
+						Commit()
+						box:ClearFocus()
+					end)
+					box:SetScript("OnEscapePressed", function()
+						box.reverting = true
+						box:SetText(tostring(ns.db[key]))
+						box:ClearFocus()
+						box.reverting = false
+					end)
+					box:SetScript("OnEditFocusLost", function()
+						if box.reverting then
+							return
+						end
+						Commit()
+					end)
+					frame.pixelBox = box
+				end
+				if not box:HasFocus() then
+					box:SetText(tostring(ns.db[key]))
+				end
+			end
+			local layout = SettingsPanel:GetLayout(category)
+			layout:AddInitializer(initializer)
+			control = initializer
+		else
+			local options = Settings.CreateSliderOptions(lo, hi, 1)
+			options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(value)
+				return string.format("%.0f", value)
+			end)
+			control = Settings.CreateSlider(category, setting, options, tooltip)
+		end
+		return control, setting
+	end
+
+	local xControl, xSetting = AddPixelSetting(
+		"LRT_X",
+		"x",
+		"X",
+		"Horizontal offset in pixels. You can also type this on the unlocked mover.",
+		-2000,
+		2000
+	)
+	local yControl, ySetting = AddPixelSetting(
+		"LRT_Y",
+		"y",
+		"Y",
+		"Vertical offset in pixels. You can also type this on the unlocked mover.",
+		-2000,
+		2000
+	)
+	ns.xSetting = xSetting
+	ns.ySetting = ySetting
 
 	local scaleSetting = Settings.RegisterAddOnSetting(
 		category,
@@ -128,6 +245,32 @@ function ns.InitOptions()
 		"Size of the Need / Greed windows and the lists under them."
 	)
 
+	local lingerSetting = Settings.RegisterAddOnSetting(
+		category,
+		"LRT_LINGER",
+		"linger",
+		ns.db,
+		Settings.VarType.Number,
+		"Keep window after roll",
+		ns.defaults.linger
+	)
+	lingerSetting:SetValueChangedCallback(function()
+		ns.db.linger = ns.ClampLinger(ns.db.linger)
+		if ns.ApplyLayout then
+			ns.ApplyLayout()
+		end
+	end)
+	local lingerOptions = Settings.CreateSliderOptions(0, 60, 1)
+	lingerOptions:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(value)
+		return string.format("%.0fs", value)
+	end)
+	local lingerSlider = Settings.CreateSlider(
+		category,
+		lingerSetting,
+		lingerOptions,
+		"After you click, the window stays until someone wins, then this many more seconds. 0 hides it as soon as the roll finishes."
+	)
+
 	local resetInitializer = CreateSettingsButtonInitializer(
 		"Reset position",
 		"Reset",
@@ -140,19 +283,30 @@ function ns.InitOptions()
 	local layout = SettingsPanel:GetLayout(category)
 	layout:AddInitializer(resetInitializer)
 
-	local function MasterEnabled()
-		return enabledSetting:GetValue()
-	end
-	-- The Minimap button row stays live while the addon is off (house style).
-	for _, control in ipairs({ listsCheckbox, lockCheckbox, scaleSlider, resetInitializer }) do
-		control:SetParentInitializer(enabledCheckbox, MasterEnabled)
-	end
+	GateOn(listsCheckbox)
+	GateOn(lockCheckbox)
+	GateOn(xControl)
+	GateOn(yControl)
+	GateOn(scaleSlider)
+	GateOn(lingerSlider)
+
+	AddCheckbox(
+		"LRT_SHOW_MINIMAP",
+		"showMinimapButton",
+		"Minimap button",
+		"Button on the minimap. Opens settings. Stays available when the addon is off.",
+		function()
+			ns.UpdateMinimapButton()
+		end
+	)
+
+	ns.AddProfileShareButtons(category)
 
 	Settings.RegisterAddOnCategory(category)
 end
 
 local function PrintHelp()
-	ns.Print("/lrt opens settings. /lrt unlock toggles the drag handle. /lrt reset restores the default spot. /lrt test shows sample rolls.")
+	ns.Print("/lrt opens settings. /lrt unlock shows the drag area. Type X and Y on it or in settings. Right-click it to lock. /lrt reset restores the default spot. /lrt test shows sample rolls.")
 end
 
 _G.SLASH_LRT1 = "/lrt"
@@ -181,7 +335,7 @@ _G.SlashCmdList.LRT = function(msg)
 		if ns.db.lockPosition then
 			ns.Print("Position locked.")
 		else
-			ns.Print("Position unlocked. Drag the purple handle.")
+			ns.Print("Position unlocked. Drag the area or type X and Y. Right-click it to lock.")
 		end
 		return
 	end
@@ -191,13 +345,16 @@ _G.SlashCmdList.LRT = function(msg)
 		return
 	end
 	if msg == "test" then
-		if ns.testMode then
-			ns.ClearTestDrops()
-			ns.Print("Sample rolls cleared.")
-			return
+		if ns.db and ns.db.lockPosition then
+			if ns.lockSetting then
+				ns.lockSetting:SetValue(false)
+			else
+				ns.db.lockPosition = false
+				ns.ApplyLock()
+			end
 		end
 		ns.SetTestDrops()
-		ns.Print("Showing sample rolls. /lrt test again clears them.")
+		ns.Print("Showing sample rolls. Drag the area or type X and Y. Right-click it to lock.")
 		return
 	end
 	if msg ~= "" then

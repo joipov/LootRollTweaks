@@ -76,24 +76,42 @@ function ns.JoinForeverName(first, surname)
 	return first .. sep .. surname
 end
 
+-- Forever names the pick; NoRoll is "has not clicked yet". Do not treat 4 as
+-- Disenchant: that slot is NoRoll on this client.
+local KIND_BY_ENUM_NAME = {
+	NeedMainSpec = ns.KIND_NEED,
+	NeedOffSpec = ns.KIND_NEED,
+	Greed = ns.KIND_GREED,
+	Disenchant = ns.KIND_GREED,
+	Transmog = ns.KIND_TRANSMOG,
+	Pass = ns.KIND_PASS,
+	NoRoll = ns.KIND_WAITING,
+}
+
 function ns.KindFromState(state)
 	state = ns.ReadableNumber(state)
 	if state == nil then
 		return ns.KIND_WAITING
 	end
-	local S = (Enum and Enum.EncounterLootDropRollState) or {}
-	local needMain = S.NeedMainSpec or 0
-	local needOff = S.NeedOffSpec or 1
-	if state == needMain or state == needOff then
+	local S = Enum and Enum.EncounterLootDropRollState
+	if type(S) == "table" then
+		for name, value in pairs(S) do
+			if value == state then
+				return KIND_BY_ENUM_NAME[name] or ns.KIND_WAITING
+			end
+		end
+		return ns.KIND_WAITING
+	end
+	if state == 0 or state == 1 then
 		return ns.KIND_NEED
 	end
-	if state == (S.Transmog or 2) then
+	if state == 2 then
 		return ns.KIND_TRANSMOG
 	end
-	if state == (S.Greed or 3) or state == (S.Disenchant or 4) then
+	if state == 3 then
 		return ns.KIND_GREED
 	end
-	if state == (S.Pass or 5) then
+	if state == 5 then
 		return ns.KIND_PASS
 	end
 	return ns.KIND_WAITING
@@ -206,6 +224,29 @@ function ns.FindOpenByItemID(itemID)
 	return nil
 end
 
+-- After you click, Blizzard hides the window and we set open=false. History
+-- still has to find that drop, or a second empty window sits around forever.
+function ns.FindRecentDropByItemID(itemID)
+	if not itemID then
+		return nil
+	end
+	local found
+	for i = 1, #ns.drops do
+		local drop = ns.drops[i]
+		if not drop.demo and not drop.dismissed and drop.itemID == itemID then
+			if drop.open then
+				return drop
+			end
+			if not drop.done then
+				if not found or (drop.born or 0) > (found.born or 0) then
+					found = drop
+				end
+			end
+		end
+	end
+	return found
+end
+
 function ns.ApplyHistoryInfo(drop, info)
 	if type(drop) ~= "table" or not ns.CanIndex(info) then
 		return drop
@@ -254,7 +295,129 @@ function ns.ApplyHistoryInfo(drop, info)
 	if info.allPassed == true then
 		drop.allPassed = true
 	end
+	ns.CheckDone(drop)
 	return drop
+end
+
+function ns.LingerSeconds()
+	if ns.ClampLinger then
+		return ns.ClampLinger(ns.db and ns.db.linger)
+	end
+	return 5
+end
+
+local function MarkDone(drop, at)
+	if drop.done then
+		return
+	end
+	drop.done = true
+	drop.doneAt = at or ns.Now()
+	if ns.ArmLingerWatch then
+		ns.ArmLingerWatch()
+	end
+end
+
+function ns.CheckDone(drop)
+	if type(drop) ~= "table" or drop.done then
+		return
+	end
+	if drop.winnerName or drop.allPassed then
+		MarkDone(drop)
+	end
+end
+
+-- The game finished this roll, even if loot history never named a winner.
+-- That happens a lot on a second logged-in account.
+function ns.CheckExpired(drop)
+	if type(drop) ~= "table" or drop.done or drop.demo or drop.dismissed then
+		return
+	end
+	local now = ns.Now()
+	if drop.rollEnds and now >= drop.rollEnds then
+		MarkDone(drop, drop.rollEnds)
+		return
+	end
+	if not drop.rollID or drop.rollID <= 0 then
+		return
+	end
+	if type(GetActiveLootRollIDs) ~= "function" then
+		return
+	end
+	local ok, ids = pcall(GetActiveLootRollIDs)
+	if not ok or type(ids) ~= "table" or not ns.CanIndex(ids) then
+		return
+	end
+	if #ids == 0 then
+		MarkDone(drop)
+		return
+	end
+	local sawReadable = false
+	for i = 1, #ids do
+		local id = ns.ReadableNumber(ids[i])
+		if id then
+			sawReadable = true
+			if id == drop.rollID then
+				return
+			end
+		end
+	end
+	if sawReadable then
+		MarkDone(drop)
+	end
+end
+
+function ns.ExpireDrops()
+	for i = 1, #ns.drops do
+		ns.CheckExpired(ns.drops[i])
+	end
+end
+
+function ns.DismissDrop(drop)
+	if type(drop) ~= "table" then
+		return
+	end
+	drop.dismissed = true
+	drop.done = true
+	drop.open = false
+	if ns.ApplyLayout then
+		ns.ApplyLayout()
+	end
+end
+
+-- Still on screen: the game's window, or our name bar after you click, until
+-- the winner is known plus linger seconds. An X on that bar hides it now.
+function ns.IsVisibleDrop(drop)
+	if type(drop) ~= "table" or drop.demo or drop.dismissed then
+		return false
+	end
+	local now = ns.Now()
+	if drop.done then
+		return now - (drop.doneAt or now) <= ns.LingerSeconds()
+	end
+	if now - (drop.born or now) > 300 then
+		return false
+	end
+	return true
+end
+
+function ns.HasVisibleDrops()
+	for i = 1, #ns.drops do
+		if ns.IsVisibleDrop(ns.drops[i]) then
+			return true
+		end
+	end
+	return false
+end
+
+function ns.PruneDrops()
+	local keep = {}
+	for i = 1, #ns.drops do
+		local drop = ns.drops[i]
+		if drop.demo or ns.IsVisibleDrop(drop) then
+			keep[#keep + 1] = drop
+		end
+	end
+	ns.drops = keep
 end
 
 local function Notify()
@@ -263,7 +426,7 @@ local function Notify()
 	end
 end
 
-function ns.OnStartRoll(rollID)
+function ns.OnStartRoll(rollID, rollTime)
 	rollID = ns.ReadableNumber(rollID)
 	if not rollID then
 		return
@@ -284,6 +447,32 @@ function ns.OnStartRoll(rollID)
 	end
 	drop.rollID = rollID
 	drop.open = true
+	local ms = ns.ReadableNumber(rollTime)
+	if not ms or ms <= 0 then
+		if type(GetLootRollTimeLeft) == "function" then
+			local ok, left = pcall(GetLootRollTimeLeft, rollID)
+			if ok then
+				ms = ns.ReadableNumber(left)
+			end
+		end
+	end
+	if ms and ms > 0 then
+		drop.rollTime = ms / 1000
+		drop.rollEnds = ns.Now() + drop.rollTime
+	end
+	if type(GetLootRollItemInfo) == "function" then
+		local ok, icon, _, _, quality = pcall(GetLootRollItemInfo, rollID)
+		if ok then
+			icon = ns.ReadableString(icon) or ns.ReadableNumber(icon)
+			if icon then
+				drop.icon = icon
+			end
+			quality = ns.ReadableNumber(quality)
+			if quality then
+				drop.quality = quality
+			end
+		end
+	end
 	Notify()
 end
 
@@ -301,6 +490,9 @@ function ns.OnRollClosed(rollID, all)
 		end
 	end
 	if changed then
+		if ns.ArmLingerWatch then
+			ns.ArmLingerWatch()
+		end
 		Notify()
 	end
 end
@@ -322,7 +514,7 @@ function ns.OnHistoryDrop(enc, key)
 	local drop = ns.FindDropByHistory(enc, key)
 	if not drop then
 		local itemID = ns.ItemID(info.itemHyperlink)
-		drop = ns.FindOpenByItemID(itemID)
+		drop = ns.FindOpenByItemID(itemID) or ns.FindRecentDropByItemID(itemID)
 		if not drop then
 			if ns.CanIndex(info.winner) or info.allPassed == true then
 				return
@@ -350,8 +542,10 @@ function ns.RestoreOpenRolls()
 	end
 end
 
-function ns.SetTestDrops()
-	ns.ClearDrops()
+function ns.EnsureTestDrops()
+	if ns.testMode then
+		return
+	end
 	local first = ns.NewDrop("|Hitem:8140::::::::1:::::::::|h[Chromite Girdle]|h|r")
 	first.demo = true
 	first.open = true
@@ -370,10 +564,14 @@ function ns.SetTestDrops()
 		{ name = "Naxia Jera", class = "MAGE", kind = ns.KIND_PASS },
 	}
 	ns.testMode = true
+end
+
+function ns.SetTestDrops()
+	ns.EnsureTestDrops()
 	Notify()
 end
 
-function ns.ClearTestDrops()
+function ns.RemoveTestDrops()
 	if not ns.testMode then
 		return
 	end
@@ -385,5 +583,9 @@ function ns.ClearTestDrops()
 		end
 	end
 	ns.drops = keep
+end
+
+function ns.ClearTestDrops()
+	ns.RemoveTestDrops()
 	Notify()
 end

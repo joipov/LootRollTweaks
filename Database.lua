@@ -29,7 +29,26 @@ local defaults = {
 	relPoint = "BOTTOM",
 	x = 0,
 	y = 200,
+	linger = 5,
 }
+
+local LINGER_MIN = 0
+local LINGER_MAX = 60
+
+function ns.ClampLinger(value)
+	value = tonumber(value)
+	if type(value) ~= "number" or value ~= value then
+		return defaults.linger
+	end
+	value = math.floor(value + 0.5)
+	if value < LINGER_MIN then
+		return LINGER_MIN
+	end
+	if value > LINGER_MAX then
+		return LINGER_MAX
+	end
+	return value
+end
 
 local function ClampNumber(value, lo, hi, fallback)
 	if type(value) ~= "number" or value ~= value then
@@ -69,10 +88,11 @@ end
 
 local function Validate(db)
 	db.scale = ClampNumber(db.scale, 0.5, 2, defaults.scale)
-	db.x = ClampNumber(db.x, -2000, 2000, defaults.x)
-	db.y = ClampNumber(db.y, -2000, 2000, defaults.y)
+	db.x = math.floor(ClampNumber(db.x, -2000, 2000, defaults.x) + 0.5)
+	db.y = math.floor(ClampNumber(db.y, -2000, 2000, defaults.y) + 0.5)
 	db.point = EnsurePoint(db.point, defaults.point)
 	db.relPoint = EnsurePoint(db.relPoint, defaults.relPoint)
+	db.linger = ns.ClampLinger(db.linger)
 end
 
 local function MigrateDB(db)

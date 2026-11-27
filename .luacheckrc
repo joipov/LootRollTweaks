@@ -28,6 +28,9 @@ files["tests/"] = {
 		"IsInRaid",
 		"GetLootRollItemLink",
 		"GetActiveLootRollIDs",
+		"GetLootRollItemInfo",
+		"GetLootRollTimeLeft",
+		"GetItemIcon",
 		"print",
 	},
 }
@@ -64,7 +67,12 @@ read_globals = {
 	"IsInRaid",
 	"GetLootRollItemLink",
 	"GetActiveLootRollIDs",
+	"GetLootRollItemInfo",
+	"GetLootRollTimeLeft",
+	"GetItemIcon",
 	"RAID_CLASS_COLORS",
+	"ITEM_QUALITY_COLORS",
+	"GameFontNormal",
 	"NUM_GROUP_LOOT_FRAMES",
 	"UIPARENT_MANAGED_FRAME_POSITIONS",
 	"GroupLootContainer_Update",
@@ -79,6 +87,7 @@ read_globals = {
 	"SettingsPanel",
 	"CreateSettingsButtonInitializer",
 	"MinimalSliderWithSteppersMixin",
+	"GameFontHighlightSmall",
 
 	"print",
 }

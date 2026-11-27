@@ -5,13 +5,22 @@ local _, ns = ...
 -- lists under those windows. Lists never SetPoint the loot frames.
 
 local HANDLE_NAME = "LootRollTweaksHandle"
-local HANDLE_WIDTH = 256
-local HANDLE_HEIGHT = 28
+local AREA_W = 256
+local AREA_H = 84
+local THICK = 3
+local HIT = 6
 local STACK_GAP = 4
 
 local handle
+local body
+local edgeH
+local edgeV
+local coordBar
 local hooked
 local hookedShows = {}
+local applyingCoords = false
+local holdPool = {}
+local lingerTicker
 
 local function FrameUsable(frame)
 	if type(frame) ~= "table" or not ns.CanIndex(frame) then
@@ -79,6 +88,62 @@ function ns.TakeOverContainer()
 	end
 end
 
+local function Pixel(value, fallback)
+	value = tonumber(value)
+	if type(value) ~= "number" or value ~= value then
+		return fallback
+	end
+	value = math.floor(value + 0.5)
+	if value < -2000 then
+		return -2000
+	end
+	if value > 2000 then
+		return 2000
+	end
+	return value
+end
+
+local function BoxHasFocus()
+	if not coordBar then
+		return false
+	end
+	return (coordBar.xBox and coordBar.xBox:HasFocus()) or (coordBar.yBox and coordBar.yBox:HasFocus())
+end
+
+local function PaintCoordBar()
+	if not ns.db or not coordBar or BoxHasFocus() then
+		return
+	end
+	local x, y = ns.db.x, ns.db.y
+	if handle and handle.IsMoving and handle:IsMoving() then
+		local _, _, _, fx, fy = handle:GetPoint()
+		fx = ns.ReadableNumber(fx)
+		fy = ns.ReadableNumber(fy)
+		if fx then
+			x = fx
+		end
+		if fy then
+			y = fy
+		end
+	end
+	coordBar.xBox:SetText(tostring(Pixel(x, 0)))
+	coordBar.yBox:SetText(tostring(Pixel(y, 0)))
+end
+
+local function SyncCoordSettings()
+	if not ns.db or applyingCoords then
+		return
+	end
+	applyingCoords = true
+	if ns.xSetting then
+		ns.xSetting:SetValue(ns.db.x)
+	end
+	if ns.ySetting then
+		ns.ySetting:SetValue(ns.db.y)
+	end
+	applyingCoords = false
+end
+
 function ns.SaveHandlePosition()
 	if not handle or not ns.db then
 		return
@@ -95,20 +160,29 @@ function ns.SaveHandlePosition()
 		ns.db.relPoint = relPoint
 	end
 	if x then
-		ns.db.x = x
+		ns.db.x = Pixel(x, ns.db.x)
 	end
 	if y then
-		ns.db.y = y
+		ns.db.y = Pixel(y, ns.db.y)
 	end
+	PaintCoordBar()
+	SyncCoordSettings()
 end
 
 function ns.PlaceHandle()
 	if not handle or not ns.db then
 		return
 	end
+	ns.db.x = Pixel(ns.db.x, ns.defaults.x)
+	ns.db.y = Pixel(ns.db.y, ns.defaults.y)
 	handle:ClearAllPoints()
 	handle:SetPoint(ns.db.point, UIParent, ns.db.relPoint, ns.db.x, ns.db.y)
 	SetScaleIfNeeded(handle, ns.db.scale)
+	PaintCoordBar()
+end
+
+function ns.ApplyPosition()
+	ns.PlaceHandle()
 end
 
 function ns.ResetPosition()
@@ -120,58 +194,387 @@ function ns.ResetPosition()
 	ns.db.x = ns.defaults.x
 	ns.db.y = ns.defaults.y
 	ns.PlaceHandle()
+	SyncCoordSettings()
 	ns.ApplyLayout()
 end
 
-function ns.ApplyLock()
+local function HasLiveRolls()
+	local live = false
+	EachLootFrame(function(frame)
+		if frame.IsShown and frame:IsShown() then
+			live = true
+		end
+	end)
+	if live then
+		return true
+	end
+	return ns.HasVisibleDrops and ns.HasVisibleDrops()
+end
+
+function ns.ArmLingerWatch()
+	if lingerTicker or type(C_Timer) ~= "table" or type(C_Timer.NewTicker) ~= "function" then
+		return
+	end
+	lingerTicker = C_Timer.NewTicker(0.25, function()
+		if ns.ExpireDrops then
+			ns.ExpireDrops()
+		end
+		if ns.PruneDrops then
+			ns.PruneDrops()
+		end
+		ns.ApplyLayout()
+		if not ns.HasVisibleDrops or not ns.HasVisibleDrops() then
+			if lingerTicker then
+				lingerTicker:Cancel()
+				lingerTicker = nil
+			end
+		end
+	end)
+end
+
+local function ItemName(link)
+	link = ns.ReadableString(link)
+	if not link then
+		return "?"
+	end
+	return link:match("%[(.-)%]") or link
+end
+
+local function QualityColor(quality)
+	local row = ITEM_QUALITY_COLORS and quality and ITEM_QUALITY_COLORS[quality]
+	if type(row) == "table" then
+		local r = ns.ReadableNumber(row.r) or 1
+		local g = ns.ReadableNumber(row.g) or 1
+		local b = ns.ReadableNumber(row.b) or 1
+		return r, g, b
+	end
+	return 1, 0.82, 0
+end
+
+-- After you click, Blizzard hides GroupLootFrame. This thin bar keeps the
+-- roll list on screen until the roll is done. It is not a second loot window.
+local PERSIST_H = 22
+
+local function CreateHold()
+	local frame = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+	frame:SetSize(AREA_W, PERSIST_H)
+	frame:SetFrameStrata("HIGH")
+	frame:SetFrameLevel(10)
+	if frame.SetBackdrop then
+		frame:SetBackdrop({
+			bgFile = "Interface\\Buttons\\WHITE8x8",
+			edgeFile = "Interface\\Buttons\\WHITE8x8",
+			edgeSize = 1,
+		})
+		frame:SetBackdropColor(0.05, 0.05, 0.07, 0.92)
+		frame:SetBackdropBorderColor(0.35, 0.32, 0.28, 0.9)
+	end
+	local name = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	name:SetPoint("LEFT", 8, 0)
+	name:SetPoint("RIGHT", frame, "RIGHT", -22, 0)
+	name:SetJustifyH("LEFT")
+	name:SetWordWrap(false)
+	frame.name = name
+	local close = CreateFrame("Button", nil, frame)
+	close:SetSize(16, 16)
+	close:SetPoint("RIGHT", -4, 0)
+	close:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	local closeText = close:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	closeText:SetPoint("CENTER", 0, 1)
+	closeText:SetText("x")
+	local function Dismiss()
+		if frame.drop and ns.DismissDrop then
+			ns.DismissDrop(frame.drop)
+		end
+	end
+	close:SetScript("OnEnter", function(self)
+		if not GameTooltip then
+			return
+		end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine("Close")
+		GameTooltip:AddLine("Right-click the bar to close.", 1, 1, 1)
+		GameTooltip:Show()
+	end)
+	close:SetScript("OnLeave", function()
+		if GameTooltip then
+			GameTooltip:Hide()
+		end
+	end)
+	close:SetScript("OnClick", Dismiss)
+	frame.close = close
+	frame:EnableMouse(true)
+	frame:SetScript("OnMouseUp", function(_, button)
+		if button == "RightButton" then
+			Dismiss()
+		end
+	end)
+	frame:SetScript("OnEnter", function(self)
+		if not self.drop or not GameTooltip then
+			return
+		end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		if self.drop.link then
+			GameTooltip:SetHyperlink(self.drop.link)
+		end
+		GameTooltip:AddLine("Right-click to close.", 1, 1, 1)
+		GameTooltip:Show()
+	end)
+	frame:SetScript("OnLeave", function()
+		if GameTooltip then
+			GameTooltip:Hide()
+		end
+	end)
+	return frame
+end
+
+local function AcquireHold()
+	for i = 1, #holdPool do
+		local frame = holdPool[i]
+		if not frame.inUse then
+			frame.inUse = true
+			return frame
+		end
+	end
+	local frame = CreateHold()
+	frame.inUse = true
+	holdPool[#holdPool + 1] = frame
+	return frame
+end
+
+local function ReleaseHolds()
+	for i = 1, #holdPool do
+		local frame = holdPool[i]
+		frame.inUse = false
+		frame.drop = nil
+		frame:Hide()
+		frame:ClearAllPoints()
+	end
+end
+
+local function FillHold(frame, drop)
+	frame.drop = drop
+	local r, g, b = QualityColor(drop.quality)
+	frame.name:SetText(ItemName(drop.link))
+	frame.name:SetTextColor(r, g, b)
+	if ns.db then
+		SetScaleIfNeeded(frame, ns.db.scale)
+	end
+	frame:Show()
+end
+
+local function LiveFrameForDrop(drop)
+	if not drop or drop.rollID == nil then
+		return nil
+	end
+	local found
+	EachLootFrame(function(frame)
+		if found then
+			return
+		end
+		if frame.IsShown and frame:IsShown() and ns.ReadRollID(frame) == drop.rollID then
+			found = frame
+		end
+	end)
+	return found
+end
+
+function ns.MoverHangParent()
+	if body and body:IsShown() then
+		return body
+	end
+	return handle
+end
+
+local function LockFromClick(_, button)
+	if button ~= "RightButton" or not ns.db or ns.db.lockPosition then
+		return
+	end
+	if ns.lockSetting then
+		ns.lockSetting:SetValue(true)
+		return
+	end
+	ns.db.lockPosition = true
+	ns.ApplyLock()
+end
+
+local function OnEdgeEnter(self)
+	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+	GameTooltip:AddLine("Drag to move.")
+	GameTooltip:AddLine("Right-click to lock.", 1, 1, 1)
+	GameTooltip:Show()
+end
+
+local function OnEdgeLeave()
+	GameTooltip:Hide()
+end
+
+local function OnEdgeDragStart()
+	if not handle or not ns.db or ns.db.lockPosition or not ns.db.enabled then
+		return
+	end
+	GameTooltip:Hide()
+	handle:StartMoving()
+	handle:SetScript("OnUpdate", PaintCoordBar)
+end
+
+local function OnEdgeDragStop()
+	if not handle then
+		return
+	end
+	handle:SetScript("OnUpdate", nil)
+	handle:StopMovingOrSizing()
+	ns.SaveHandlePosition()
+	ns.ApplyLayout()
+end
+
+local function CommitCoordBar()
+	if not ns.db or not coordBar then
+		return
+	end
+	ns.db.x = Pixel(coordBar.xBox:GetText(), ns.db.x)
+	ns.db.y = Pixel(coordBar.yBox:GetText(), ns.db.y)
+	ns.PlaceHandle()
+	SyncCoordSettings()
+	ns.ApplyLayout()
+end
+
+local function CreateCoordBar(parent, level)
+	local bar = CreateFrame("Frame", nil, parent)
+	bar:SetSize(168, 18)
+	bar:SetPoint("BOTTOMLEFT", body, "TOPLEFT", 0, 4)
+	bar:SetFrameLevel(level + 5)
+	bar:EnableMouse(true)
+	local function MakeBox(labelText)
+		local label = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		label:SetText(labelText)
+		local box = CreateFrame("EditBox", nil, bar)
+		box:SetSize(52, 16)
+		box:SetAutoFocus(false)
+		box:SetMaxLetters(7)
+		box:SetFontObject(GameFontHighlightSmall)
+		box:SetJustifyH("CENTER")
+		box:SetTextInsets(2, 2, 0, 0)
+		local bg = box:CreateTexture(nil, "BACKGROUND")
+		bg:SetColorTexture(0, 0, 0, 0.65)
+		bg:SetAllPoints()
+		box:SetScript("OnEnterPressed", function(self)
+			CommitCoordBar()
+			self:ClearFocus()
+		end)
+		box:SetScript("OnEscapePressed", function(self)
+			self.reverting = true
+			self:ClearFocus()
+			self.reverting = false
+			PaintCoordBar()
+		end)
+		box:SetScript("OnEditFocusLost", function(self)
+			if self.reverting then
+				return
+			end
+			CommitCoordBar()
+		end)
+		return label, box
+	end
+	local xLabel, xBox = MakeBox("X")
+	local yLabel, yBox = MakeBox("Y")
+	xLabel:SetPoint("LEFT", bar, "LEFT", 0, 0)
+	xBox:SetPoint("LEFT", xLabel, "RIGHT", 4, 0)
+	yLabel:SetPoint("LEFT", xBox, "RIGHT", 8, 0)
+	yBox:SetPoint("LEFT", yLabel, "RIGHT", 4, 0)
+	bar.xBox = xBox
+	bar.yBox = yBox
+	return bar
+end
+
+local function CreateOverlay(parent, alpha)
+	local frame = CreateFrame("Frame", nil, parent)
+	frame:RegisterForDrag("LeftButton")
+	frame:SetScript("OnEnter", OnEdgeEnter)
+	frame:SetScript("OnLeave", OnEdgeLeave)
+	frame:SetScript("OnDragStart", OnEdgeDragStart)
+	frame:SetScript("OnDragStop", OnEdgeDragStop)
+	frame:SetScript("OnMouseUp", LockFromClick)
+	local tex = frame:CreateTexture(nil, "BACKGROUND")
+	tex:SetColorTexture(0.05, 0.05, 0.07, alpha)
+	tex:SetAllPoints()
+	return frame
+end
+
+function ns.RefreshMover()
 	if not handle or not ns.db then
 		return
 	end
 	local locked = ns.db.lockPosition
-	handle:EnableMouse(not locked)
+	local live = HasLiveRolls()
+	local show = ns.db.enabled and not locked
 	handle:SetMovable(not locked)
-	if ns.db.enabled and not locked then
-		handle:Show()
-	else
-		handle:Hide()
+	if body then
+		body:EnableMouse(show and not live)
+		body:SetShown(show and not live)
 	end
+	if edgeH then
+		edgeH:EnableMouse(show)
+		edgeH:SetShown(show)
+	end
+	if edgeV then
+		edgeV:EnableMouse(show)
+		edgeV:SetShown(show)
+	end
+	if coordBar then
+		coordBar:SetShown(show)
+	end
+	if locked then
+		GameTooltip:Hide()
+	else
+		PaintCoordBar()
+	end
+	if show and not live then
+		if ns.EnsureTestDrops then
+			ns.EnsureTestDrops()
+		end
+	elseif ns.testMode and ns.RemoveTestDrops then
+		ns.RemoveTestDrops()
+	end
+end
+
+function ns.ApplyLock()
+	if ns.db and ns.db.enabled then
+		ns.ApplyLayout()
+		return
+	end
+	ns.RefreshMover()
 end
 
 local function CreateHandle()
 	if handle then
 		return
 	end
-	handle = CreateFrame("Frame", HANDLE_NAME, UIParent, "BackdropTemplate")
-	handle:SetSize(HANDLE_WIDTH, HANDLE_HEIGHT)
+	handle = CreateFrame("Frame", HANDLE_NAME, UIParent)
+	handle:SetSize(1, 1)
 	handle:SetFrameStrata("HIGH")
 	handle:SetClampedToScreen(true)
-	if handle.SetBackdrop then
-		handle:SetBackdrop({
-			bgFile = "Interface\\Buttons\\WHITE8x8",
-			edgeFile = "Interface\\Buttons\\WHITE8x8",
-			edgeSize = 1,
-		})
-		handle:SetBackdropColor(0.545, 0.361, 0.965, 0.85)
-		handle:SetBackdropBorderColor(0.545, 0.361, 0.965, 1)
-	end
-	local label = handle:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	label:SetPoint("CENTER")
-	label:SetText("Drag to move roll windows")
-	handle:RegisterForDrag("LeftButton")
-	handle:SetScript("OnDragStart", function(self)
-		if not ns.db or ns.db.lockPosition or not ns.db.enabled then
-			return
-		end
-		self:StartMoving()
-	end)
-	handle:SetScript("OnDragStop", function(self)
-		self:StopMovingOrSizing()
-		ns.SaveHandlePosition()
-		ns.ApplyLayout()
-	end)
+	handle:EnableMouse(false)
+	local level = handle:GetFrameLevel()
+	body = CreateOverlay(handle, 0.55)
+	body:SetSize(AREA_W, AREA_H)
+	body:SetPoint("TOPLEFT", handle, "TOPLEFT", 0, 0)
+	body:SetFrameLevel(level + 1)
+	edgeH = CreateOverlay(handle, 0.9)
+	edgeV = CreateOverlay(handle, 0.9)
+	edgeH:SetSize(AREA_W, THICK)
+	edgeH:SetPoint("TOPLEFT", handle, "TOPLEFT", 0, 0)
+	edgeV:SetSize(THICK, AREA_H)
+	edgeV:SetPoint("TOPLEFT", handle, "TOPLEFT", 0, 0)
+	edgeH:SetHitRectInsets(-HIT, -HIT, -HIT, -HIT)
+	edgeV:SetHitRectInsets(-HIT, -HIT, -HIT, -HIT)
+	edgeH:SetFrameLevel(level + 3)
+	edgeV:SetFrameLevel(level + 3)
+	coordBar = CreateCoordBar(handle, level)
 	ns.handle = handle
+	ns.moverBody = body
 	ns.PlaceHandle()
-	ns.ApplyLock()
+	ns.RefreshMover()
 end
 
 function ns.EnsureHandle()
@@ -190,16 +593,62 @@ local function PositionWindows()
 		SetScaleIfNeeded(container, scale)
 	end
 
-	local shown = {}
+	ReleaseHolds()
+	local slots = {}
+	local seen = {}
+	local unmatchedFrames = {}
 	EachLootFrame(function(frame)
-		if frame.IsShown and frame:IsShown() then
-			shown[#shown + 1] = frame
+		if not (frame.IsShown and frame:IsShown()) then
+			return
+		end
+		local rollID = ns.ReadRollID(frame)
+		local drop = rollID and ns.FindDropByRollID(rollID)
+		if drop then
+			slots[#slots + 1] = { parent = frame, drop = drop, live = true }
+			seen[drop] = true
+		else
+			unmatchedFrames[#unmatchedFrames + 1] = frame
 		end
 	end)
+	-- Forever can hide rollID. Pair leftover live windows with open drops
+	-- instead of drawing a second empty bar on top of the real one.
+	if ns.drops then
+		local openUnseen = {}
+		for i = 1, #ns.drops do
+			local drop = ns.drops[i]
+			if not seen[drop] and drop.open and not drop.demo then
+				openUnseen[#openUnseen + 1] = drop
+			end
+		end
+		local paired = math.min(#unmatchedFrames, #openUnseen)
+		for i = 1, paired do
+			slots[#slots + 1] = { parent = unmatchedFrames[i], drop = openUnseen[i], live = true }
+			seen[openUnseen[i]] = true
+		end
+		for i = paired + 1, #unmatchedFrames do
+			slots[#slots + 1] = { parent = unmatchedFrames[i], drop = nil, live = true }
+		end
+		for i = 1, #ns.drops do
+			local drop = ns.drops[i]
+			if not seen[drop] and ns.IsVisibleDrop and ns.IsVisibleDrop(drop) then
+				if not LiveFrameForDrop(drop) then
+					local hold = AcquireHold()
+					FillHold(hold, drop)
+					slots[#slots + 1] = { parent = hold, drop = drop, live = false }
+					seen[drop] = true
+				end
+			end
+		end
+	else
+		for i = 1, #unmatchedFrames do
+			slots[#slots + 1] = { parent = unmatchedFrames[i], drop = nil, live = true }
+		end
+	end
 
 	local offset = 0
-	for i = 1, #shown do
-		local frame = shown[i]
+	for i = 1, #slots do
+		local slot = slots[i]
+		local frame = slot.parent
 		frame:ClearAllPoints()
 		frame:SetPoint("TOPLEFT", handle, "TOPLEFT", 0, -offset)
 		SetScaleIfNeeded(frame, scale)
@@ -207,12 +656,18 @@ local function PositionWindows()
 		if frame.GetHeight then
 			height = ns.ReadableNumber(frame:GetHeight()) or 0
 		end
+		if height < 1 then
+			height = AREA_H
+		end
 		local listHeight = 0
-		if ns.ListHeightForFrame then
-			listHeight = ns.ListHeightForFrame(frame) or 0
+		if slot.drop and ns.ListHeightForDrop then
+			listHeight = ns.ListHeightForDrop(slot.drop) + 2
+		elseif slot.live and ns.ListHeightForFrame then
+			listHeight = ns.ListHeightForFrame(frame)
 		end
 		offset = offset + height + listHeight + STACK_GAP
 	end
+	ns.stackSlots = slots
 end
 
 function ns.ApplyLayout()
@@ -222,10 +677,14 @@ function ns.ApplyLayout()
 	if not handle then
 		CreateHandle()
 	end
+	if ns.ExpireDrops then
+		ns.ExpireDrops()
+	end
 	if ns.PrepareLists then
 		ns.PrepareLists()
 	end
 	PositionWindows()
+	ns.RefreshMover()
 	if ns.AttachLists then
 		ns.AttachLists()
 	end
@@ -238,12 +697,23 @@ function ns.SetEnabled()
 	if ns.db.enabled then
 		ns.TakeOverContainer()
 		ns.EnsureHandle()
-		ns.ApplyLock()
+		if handle then
+			handle:Show()
+		end
 		ns.ApplyLayout()
 		return
 	end
+	if lingerTicker then
+		lingerTicker:Cancel()
+		lingerTicker = nil
+	end
+	ReleaseHolds()
+	ns.stackSlots = nil
 	if ns.HideLists then
 		ns.HideLists()
+	end
+	if ns.RemoveTestDrops then
+		ns.RemoveTestDrops()
 	end
 	if handle then
 		handle:Hide()

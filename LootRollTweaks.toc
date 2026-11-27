@@ -2,7 +2,7 @@
 ## Title: Loot Roll Tweaks
 ## Notes: Move the Need / Greed windows and see who rolled, their numbers, and who won.
 ## Author: Joipov
-## Version: 1.0.0
+## Version: 1.0.8
 ## Category: |cff8b5cf6Joipov|r Tools
 ## IconTexture: Interface\Buttons\UI-GroupLoot-Dice-Up
 ## SavedVariables: LootRollTweaksDB
@@ -22,4 +22,5 @@ Rolls.lua
 List.lua
 MinimapButton.lua
 Events.lua
+Profile.lua
 Options.lua

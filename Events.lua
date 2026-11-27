@@ -56,8 +56,8 @@ function handlers.PLAYER_LOGIN()
 	ns.WarnConflicts()
 end
 
-function handlers.START_LOOT_ROLL(rollID)
-	ns.OnStartRoll(rollID)
+function handlers.START_LOOT_ROLL(rollID, rollTime)
+	ns.OnStartRoll(rollID, rollTime)
 end
 
 function handlers.CANCEL_LOOT_ROLL(rollID)
