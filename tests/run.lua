@@ -16,7 +16,7 @@ Enum = {
 		NeedOffSpec = 1,
 		Transmog = 2,
 		Greed = 3,
-		Disenchant = 4,
+		NoRoll = 4,
 		Pass = 5,
 	},
 }
@@ -35,6 +35,7 @@ end
 
 load("Secrets.lua")
 load("Database.lua")
+load("Profile.lua")
 load("Rolls.lua")
 
 local passed, failed = 0, 0
@@ -67,6 +68,7 @@ test("LoadDB fills defaults and reports a first run", function()
 	eq(db.relPoint, "BOTTOM", "relPoint")
 	eq(db.x, 0, "x")
 	eq(db.y, 200, "y")
+	eq(db.linger, 5, "linger")
 	eq(db.version, ns.DB_VERSION, "version")
 	eq(db.minimapIcon.minimapPos, 250, "minimapPos")
 end)
@@ -85,6 +87,15 @@ test("LoadDB clamps scale and offsets", function()
 	eq(db.scale, 2, "scale")
 	eq(db.x, 2000, "x")
 	eq(db.y, -2000, "y")
+	db = ns.LoadDB({ x = 12.6, y = -20.4 })
+	eq(db.x, 13, "round x")
+	eq(db.y, -20, "round y")
+end)
+
+test("LoadDB clamps linger seconds", function()
+	eq(ns.LoadDB({ linger = 99 }).linger, 60, "max")
+	eq(ns.LoadDB({ linger = -3 }).linger, 0, "min")
+	eq(ns.ClampLinger(5.6), 6, "round")
 end)
 
 test("LoadDB rejects a bad anchor point", function()
@@ -144,7 +155,7 @@ test("KindFromState maps Forever roll states", function()
 	eq(ns.KindFromState(1), ns.KIND_NEED, "off")
 	eq(ns.KindFromState(2), ns.KIND_TRANSMOG, "mog")
 	eq(ns.KindFromState(3), ns.KIND_GREED, "greed")
-	eq(ns.KindFromState(4), ns.KIND_GREED, "de")
+	eq(ns.KindFromState(4), ns.KIND_WAITING, "noroll")
 	eq(ns.KindFromState(5), ns.KIND_PASS, "pass")
 	eq(ns.KindFromState(nil), ns.KIND_WAITING, "nil")
 end)
@@ -194,6 +205,104 @@ test("ApplyHistoryInfo fills players from loot history", function()
 	eq(drop.players[1].kind, ns.KIND_NEED, "kind")
 	eq(drop.players[1].winner, true, "flag")
 	eq(drop.players[2].isSelf, true, "self")
+	eq(drop.done, true, "done")
+end)
+
+test("IsVisibleDrop stays until linger after the winner", function()
+	ns.db = { linger = 5 }
+	eq(ns.IsVisibleDrop({ born = 100 }), true, "rolling")
+	eq(ns.IsVisibleDrop({ born = 100, done = true, doneAt = 96 }), true, "within linger")
+	eq(ns.IsVisibleDrop({ born = 100, done = true, doneAt = 94 }), false, "linger over")
+	eq(ns.IsVisibleDrop({ demo = true, born = 100 }), false, "demo")
+	eq(ns.IsVisibleDrop({ born = 100, dismissed = true }), false, "dismissed")
+end)
+
+test("FindRecentDropByItemID finds a drop after you click", function()
+	ns.ClearDrops()
+	local drop = ns.NewDrop("|Hitem:7909::::::::1:::::::::|h[Aquamarine]|h|r")
+	drop.open = false
+	drop.rollID = 9
+	eq(ns.FindOpenByItemID(7909), nil, "open")
+	eq(ns.FindRecentDropByItemID(7909), drop, "closed")
+end)
+
+test("OnHistoryDrop after click still fills the same drop", function()
+	ns.ClearDrops()
+	ns.db = { linger = 5 }
+	local drop = ns.NewDrop("|Hitem:7909::::::::1:::::::::|h[Aquamarine]|h|r")
+	drop.open = false
+	drop.rollID = 9
+	C_LootHistory = {
+		GetSortedInfoForDrop = function()
+			return {
+				itemHyperlink = "|Hitem:7909::::::::1:::::::::|h[Aquamarine]|h|r",
+				winner = { playerName = "Joi Phd" },
+				rollInfos = {
+					{ playerName = "Joi Phd", playerClass = "PRIEST", state = 0, roll = 27, isWinner = true },
+				},
+			}
+		end,
+	}
+	ns.OnHistoryDrop(0, 13856257)
+	eq(drop.winnerName, "Joi Phd", "winner")
+	eq(drop.done, true, "done")
+	eq(#ns.drops, 1, "no duplicate")
+end)
+
+test("CheckExpired marks done when the timer ends", function()
+	ns.db = { linger = 5 }
+	local drop = { born = 90, rollEnds = 95 }
+	local old = GetTime
+	GetTime = function()
+		return 96
+	end
+	ns.CheckExpired(drop)
+	eq(drop.done, true, "done")
+	eq(ns.IsVisibleDrop(drop), true, "linger")
+	GetTime = function()
+		return 101
+	end
+	eq(ns.IsVisibleDrop(drop), false, "over")
+	GetTime = old
+end)
+
+test("DismissDrop hides at once", function()
+	ns.db = { linger = 5 }
+	local drop = { born = 100 }
+	ns.DismissDrop(drop)
+	eq(drop.dismissed, true, "flag")
+	eq(ns.IsVisibleDrop(drop), false, "hidden")
+end)
+
+test("ApplyHistoryInfo keeps a player who has not clicked as waiting", function()
+	local drop = { players = {} }
+	ns.ApplyHistoryInfo(drop, {
+		itemHyperlink = "|Hitem:7909::::::::1:::::::::|h[Aquamarine]|h|r",
+		rollInfos = {
+			{ playerName = "Joi Phd", playerClass = "PRIEST", state = 0, roll = 65 },
+			{ playerName = "Joi Goth", playerClass = "WARLOCK", state = 4 },
+		},
+	})
+	eq(drop.players[1].kind, ns.KIND_NEED, "rolled")
+	eq(drop.players[2].kind, ns.KIND_WAITING, "noroll")
+end)
+
+test("profile export roundtrips settings and position", function()
+	ns.db = ns.LoadDB({ x = 100, y = 50, scale = 1.25, linger = 8 })
+	local str = ns.ExportProfile()
+	eq(str:sub(1, 19), "!JPV:LootRollTweaks", "prefix")
+	ns.db = ns.LoadDB(nil)
+	eq(ns.db.x, 0, "reset")
+	eq(ns.ImportProfile(str), true, "import")
+	eq(ns.db.x, 100, "x")
+	eq(ns.db.y, 50, "y")
+	eq(ns.db.scale, 1.25, "scale")
+	eq(ns.db.linger, 8, "linger")
+end)
+
+test("profile import rejects another addon", function()
+	ns.db = ns.LoadDB(nil)
+	eq(ns.ImportProfile("!JPV:GearStats!{x=100}"), nil, "other")
 end)
 
 if failed > 0 then

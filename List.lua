@@ -82,6 +82,15 @@ local function CreateList()
 		frame:SetBackdropBorderColor(0.2, 0.2, 0.2, 0.9)
 	end
 	frame.rows = {}
+	frame:EnableMouse(true)
+	frame:SetScript("OnMouseUp", function(self, button)
+		if button ~= "RightButton" or not self.canDismiss or not self.drop then
+			return
+		end
+		if ns.DismissDrop then
+			ns.DismissDrop(self.drop)
+		end
+	end)
 	return frame
 end
 
@@ -105,6 +114,8 @@ local function ReleaseAll()
 	for i = 1, #used do
 		local frame = used[i]
 		frame.inUse = false
+		frame.drop = nil
+		frame.canDismiss = false
 		frame:Hide()
 		frame:ClearAllPoints()
 	end
@@ -146,6 +157,7 @@ local function FillList(frame, drop)
 			fs:Hide()
 		end
 	end
+	frame.drop = drop
 	if ns.db then
 		frame:SetScale(ns.db.scale)
 	end
@@ -156,6 +168,13 @@ local function HangUnder(list, parent)
 	list:ClearAllPoints()
 	list:SetPoint("TOPLEFT", parent, "BOTTOMLEFT", 0, -2)
 	list:SetPoint("TOPRIGHT", parent, "BOTTOMRIGHT", 0, -2)
+end
+
+function ns.ListHeightForDrop(drop)
+	if not ns.db or not ns.db.showLists or not drop then
+		return 0
+	end
+	return ListHeight(drop)
 end
 
 function ns.ListHeightForFrame(frame)
@@ -194,28 +213,51 @@ function ns.AttachLists()
 	end
 	local hung = 0
 	local demoIndex = 0
-	ns.EachLootFrame(function(frame)
-		if not (frame.IsShown and frame:IsShown()) then
+	local slots = ns.stackSlots
+	if type(slots) == "table" and #slots > 0 then
+		for i = 1, #slots do
+			local slot = slots[i]
+			local drop = slot.drop
+			if not drop and ns.testMode and slot.live then
+				local demos = DemoDrops()
+				demoIndex = demoIndex + 1
+				drop = demos[demoIndex]
+			end
+			if drop then
+				local list = Acquire()
+				FillList(list, drop)
+				list.canDismiss = slot.live == false
+				HangUnder(list, slot.parent)
+				hung = hung + 1
+			end
+		end
+	else
+		ns.EachLootFrame(function(frame)
+			if not (frame.IsShown and frame:IsShown()) then
+				return
+			end
+			local rollID = ns.ReadRollID(frame)
+			local drop = rollID and ns.FindDropByRollID(rollID)
+			if not drop and ns.testMode then
+				local demos = DemoDrops()
+				demoIndex = demoIndex + 1
+				drop = demos[demoIndex]
+			end
+			if not drop then
+				return
+			end
+			local list = Acquire()
+			FillList(list, drop)
+			HangUnder(list, frame)
+			hung = hung + 1
+		end)
+	end
+	if hung == 0 and ns.testMode then
+		local parent = ns.MoverHangParent and ns.MoverHangParent() or ns.handle
+		if not parent then
 			return
 		end
-		local rollID = ns.ReadRollID(frame)
-		local drop = rollID and ns.FindDropByRollID(rollID)
-		if not drop and ns.testMode then
-			local demos = DemoDrops()
-			demoIndex = demoIndex + 1
-			drop = demos[demoIndex]
-		end
-		if not drop then
-			return
-		end
-		local list = Acquire()
-		FillList(list, drop)
-		HangUnder(list, frame)
-		hung = hung + 1
-	end)
-	if hung == 0 and ns.testMode and ns.handle then
 		local demos = DemoDrops()
-		local parent = ns.handle
 		for i = 1, #demos do
 			local list = Acquire()
 			FillList(list, demos[i])

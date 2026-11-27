@@ -1,5 +1,75 @@
 # Changelog
 
+## 1.0.8
+
+Right-click closes the leftover name bar, same as the X.
+
+### Added
+
+- Right-click the name bar or the list under it to close a stuck window.
+
+## 1.0.7
+
+The extra empty item window is gone. After you click, a thin name bar keeps the list, with an X if it sticks around.
+
+### Fixed
+
+- Clicking Need or Greed no longer orphans the drop, so loot history on the other multibox window can still close it.
+- A second blank item window is not drawn on top of the real Need / Greed frame.
+- Rolls close when the timer ends even if the other account never gets a winner.
+
+### Added
+
+- **X** on the name bar after you click, to close a stuck window yourself.
+
+## 1.0.6
+
+Settings and the roll window position can be copied as a string and pasted on another character or computer.
+
+### Added
+
+- **Export profile** and **Import profile** in settings. Import reloads the UI.
+
+## 1.0.5
+
+Settings no longer indent Lock, X, Y, and the rest under the minimap button.
+
+### Changed
+
+- Feature rows grey out when the addon is off. They stay full-width. The minimap button is last and stays clickable.
+
+## 1.0.4
+
+After you click Need, Greed, or Pass, the window stays until the roll finishes, then five more seconds. That delay is in settings.
+
+### Added
+
+- **Keep window after roll**: seconds the window stays once a winner is known. Default 5. 0 hides it as soon as the roll finishes.
+
+## 1.0.3
+
+Players who have not clicked yet stay waiting. They are not listed as Greed.
+
+### Fixed
+
+- Forever's loot history uses **NoRoll** for a player who has not picked. That state was treated as Greed.
+
+## 1.0.2
+
+The roll stack can be placed by typing X and Y, on the unlocked mover and in settings.
+
+### Added
+
+- **X** and **Y** pixel offsets in settings, and the same boxes on the unlocked mover. Dragging updates them. Values are whole pixels.
+
+## 1.0.1
+
+The drag area matches Incoming Text: dark fill, edge bars, and right-click to lock.
+
+### Changed
+
+- **Lock position** off shows the same dark mover as the other Joipov addons. Hover says drag and right-click to lock. Right-click locks and ticks the settings checkbox. Sample rolls fill the area until a real window is up.
+
 ## 1.0.0
 
 First release: move the Need / Greed windows and list who rolled under each one.

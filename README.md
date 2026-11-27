@@ -6,8 +6,8 @@ Target client: World of Warcraft **Forever**, release client (`_forever_`, `## I
 
 ## Features
 
-- Drag the Need / Greed stack after you turn **Lock position** off. Scale is in settings. The windows stay where you put them.
-- A list under each open window names who Need / Greed / Passed, their roll, and who won. Names use class colors. Forever two-part names stay intact.
+- Turn **Lock position** off to drag the stack. Sample rolls show where the windows will sit. Type **X** and **Y** on the mover or in settings for pixel placement. Right-click the area to lock. Scale is in settings.
+- A list under each open window names who Need / Greed / Passed, their roll, and who won. Names use class colors. Forever two-part names stay intact. After you click, the window stays until the roll finishes, then a few more seconds (**Keep window after roll**, default 5).
 - `/lrt test` shows sample lists so you can place the stack without waiting for a drop.
 - One minimap launcher, via LibDBIcon when present, otherwise a built-in button. On by default. The addon compartment and `/lrt` open settings.
 - Disable **Need** and **LootRollMover**. This addon does both jobs; those two fight over the same frames.
@@ -17,9 +17,9 @@ Target client: World of Warcraft **Forever**, release client (`_forever_`, `## I
 | Command | Effect |
 | --- | --- |
 | `/lrt`, `/lootroll` | Open the settings panel |
-| `/lrt unlock` | Toggle the drag handle |
+| `/lrt unlock` | Toggle the drag area. Right-click the area to lock. |
 | `/lrt reset` | Restore the default spot |
-| `/lrt test` | Show or clear sample rolls |
+| `/lrt test` | Unlock and show sample rolls |
 | `/lrt help` | List these commands |
 
 ## Files
