@@ -1,0 +1,25 @@
+## Interface: 16001
+## Title: Loot Roll Tweaks
+## Notes: Move the Need / Greed windows and see who rolled, their numbers, and who won.
+## Author: Joipov
+## Version: 1.0.0
+## Category: |cff8b5cf6Joipov|r Tools
+## IconTexture: Interface\Buttons\UI-GroupLoot-Dice-Up
+## SavedVariables: LootRollTweaksDB
+## OptionalDeps: LibStub, LibDataBroker-1.1, LibDBIcon-1.0
+## AddonCompartmentFunc: LootRollTweaks_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: LootRollTweaks_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: LootRollTweaks_OnAddonCompartmentLeave
+## AllowLoadGameType: forever
+## ExcludeLoadGameType: standard, classic
+## X-License: GPL-3.0-or-later
+## X-Website: https://github.com/joipov/LootRollTweaks
+
+Secrets.lua
+Database.lua
+Layout.lua
+Rolls.lua
+List.lua
+MinimapButton.lua
+Events.lua
+Options.lua
