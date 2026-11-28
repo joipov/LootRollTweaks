@@ -29,6 +29,10 @@ local defaults = {
 	relPoint = "BOTTOM",
 	x = 0,
 	y = 200,
+	wonPoint = "TOP",
+	wonRelPoint = "TOP",
+	wonX = 0,
+	wonY = -200,
 	linger = 5,
 }
 
@@ -92,6 +96,10 @@ local function Validate(db)
 	db.y = math.floor(ClampNumber(db.y, -2000, 2000, defaults.y) + 0.5)
 	db.point = EnsurePoint(db.point, defaults.point)
 	db.relPoint = EnsurePoint(db.relPoint, defaults.relPoint)
+	db.wonX = math.floor(ClampNumber(db.wonX, -2000, 2000, defaults.wonX) + 0.5)
+	db.wonY = math.floor(ClampNumber(db.wonY, -2000, 2000, defaults.wonY) + 0.5)
+	db.wonPoint = EnsurePoint(db.wonPoint, defaults.wonPoint)
+	db.wonRelPoint = EnsurePoint(db.wonRelPoint, defaults.wonRelPoint)
 	db.linger = ns.ClampLinger(db.linger)
 end
 

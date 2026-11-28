@@ -98,7 +98,7 @@ function ns.InitOptions()
 		"LRT_LOCK",
 		"lockPosition",
 		"Lock position",
-		"Drag the area while this is off. Type X and Y here or on the unlocked mover. Sample rolls show where the windows will sit. Right-click it to lock.",
+		"Drag either area while this is off. Type X and Y here or on an unlocked mover. Sample rolls and a You Won toast show where they will sit. Right-click a mover to lock.",
 		function()
 			ns.ApplyLock()
 		end
@@ -215,6 +215,25 @@ function ns.InitOptions()
 	ns.xSetting = xSetting
 	ns.ySetting = ySetting
 
+	local wonXControl, wonXSetting = AddPixelSetting(
+		"LRT_WON_X",
+		"wonX",
+		"Won X",
+		"Horizontal offset of the You Won toast, in pixels. You can also type this on the unlocked You Won mover.",
+		-2000,
+		2000
+	)
+	local wonYControl, wonYSetting = AddPixelSetting(
+		"LRT_WON_Y",
+		"wonY",
+		"Won Y",
+		"Vertical offset of the You Won toast, in pixels. You can also type this on the unlocked You Won mover.",
+		-2000,
+		2000
+	)
+	ns.wonXSetting = wonXSetting
+	ns.wonYSetting = wonYSetting
+
 	local scaleSetting = Settings.RegisterAddOnSetting(
 		category,
 		"LRT_SCALE",
@@ -232,6 +251,7 @@ function ns.InitOptions()
 			ns.db.scale = 2
 		end
 		ns.PlaceHandle()
+		ns.PlaceWonHandle()
 		ns.ApplyLayout()
 	end)
 	local scaleOptions = Settings.CreateSliderOptions(0.5, 2, 0.05)
@@ -242,7 +262,7 @@ function ns.InitOptions()
 		category,
 		scaleSetting,
 		scaleOptions,
-		"Size of the Need / Greed windows and the lists under them."
+		"Size of the Need / Greed windows, the lists under them, and the You Won toast."
 	)
 
 	local lingerSetting = Settings.RegisterAddOnSetting(
@@ -277,7 +297,7 @@ function ns.InitOptions()
 		function()
 			ns.ResetPosition()
 		end,
-		"Put the roll windows back at the default spot.",
+		"Put the roll windows and the You Won toast back at their default spots.",
 		true
 	)
 	local layout = SettingsPanel:GetLayout(category)
@@ -287,6 +307,8 @@ function ns.InitOptions()
 	GateOn(lockCheckbox)
 	GateOn(xControl)
 	GateOn(yControl)
+	GateOn(wonXControl)
+	GateOn(wonYControl)
 	GateOn(scaleSlider)
 	GateOn(lingerSlider)
 
@@ -306,7 +328,7 @@ function ns.InitOptions()
 end
 
 local function PrintHelp()
-	ns.Print("/lrt opens settings. /lrt unlock shows the drag area. Type X and Y on it or in settings. Right-click it to lock. /lrt reset restores the default spot. /lrt test shows sample rolls.")
+	ns.Print("/lrt opens settings. /lrt unlock shows the drag areas. Type X and Y on a mover or in settings. Right-click one to lock. /lrt reset restores both default spots. /lrt test shows sample rolls and a You Won toast.")
 end
 
 _G.SLASH_LRT1 = "/lrt"
@@ -335,7 +357,7 @@ _G.SlashCmdList.LRT = function(msg)
 		if ns.db.lockPosition then
 			ns.Print("Position locked.")
 		else
-			ns.Print("Position unlocked. Drag the area or type X and Y. Right-click it to lock.")
+			ns.Print("Position unlocked. Drag either area or type X and Y. Right-click a mover to lock.")
 		end
 		return
 	end
@@ -354,7 +376,10 @@ _G.SlashCmdList.LRT = function(msg)
 			end
 		end
 		ns.SetTestDrops()
-		ns.Print("Showing sample rolls. Drag the area or type X and Y. Right-click it to lock.")
+		if ns.ShowTestWonToast then
+			ns.ShowTestWonToast()
+		end
+		ns.Print("Showing sample rolls and a You Won toast. Drag either area or type X and Y. Right-click a mover to lock.")
 		return
 	end
 	if msg ~= "" then
