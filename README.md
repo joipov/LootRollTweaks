@@ -6,9 +6,9 @@ Target client: World of Warcraft **Forever**, release client (`_forever_`, `## I
 
 ## Features
 
-- Turn **Lock position** off to drag the stack. Sample rolls show where the windows will sit. Type **X** and **Y** on the mover or in settings for pixel placement. Right-click the area to lock. Scale is in settings.
+- Turn **Lock position** off to drag the stack and the You Won toast. Sample rolls and a sample toast show where they will sit. Type **X** and **Y** on a mover or in settings for pixel placement. Right-click a mover to lock. Scale is in settings.
 - A list under each open window names who Need / Greed / Passed, their roll, and who won. Names use class colors. Forever two-part names stay intact. After you click, the window stays until the roll finishes, then a few more seconds (**Keep window after roll**, default 5).
-- `/lrt test` shows sample lists so you can place the stack without waiting for a drop.
+- `/lrt test` shows sample lists and a You Won toast so you can place both without waiting for a drop.
 - One minimap launcher, via LibDBIcon when present, otherwise a built-in button. On by default. The addon compartment and `/lrt` open settings.
 - Disable **Need** and **LootRollMover**. This addon does both jobs; those two fight over the same frames.
 
@@ -18,8 +18,8 @@ Target client: World of Warcraft **Forever**, release client (`_forever_`, `## I
 | --- | --- |
 | `/lrt`, `/lootroll` | Open the settings panel |
 | `/lrt unlock` | Toggle the drag area. Right-click the area to lock. |
-| `/lrt reset` | Restore the default spot |
-| `/lrt test` | Unlock and show sample rolls |
+| `/lrt reset` | Restore both default spots |
+| `/lrt test` | Unlock and show sample rolls and a You Won toast |
 | `/lrt help` | List these commands |
 
 ## Files
@@ -30,7 +30,7 @@ Loaded in TOC order; modules communicate only through the shared `ns` table.
 | --- | --- |
 | `Secrets.lua` | Secret-value guards, chat |
 | `Database.lua` | SavedVariables defaults, migrations, validation |
-| `Layout.lua` | Handle, scale, GroupLootFrame placement |
+| `Layout.lua` | Handles, scale, GroupLootFrame and You Won toast placement |
 | `Rolls.lua` | Loot history, names, row sort |
 | `List.lua` | Lists hung under each roll window |
 | `MinimapButton.lua` | LibDBIcon launcher or built-in button, addon compartment |

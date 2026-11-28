@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.9
+
+The You Won toast has its own mover, separate from the Need / Greed stack.
+
+### Added
+
+- A second drag area for the You Won toast. Unlock position shows both movers. **Won X** and **Won Y** are in settings and on that mover. `/lrt test` places a sample toast on it.
+
 ## 1.0.8
 
 Right-click closes the leftover name bar, same as the X.

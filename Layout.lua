@@ -1,26 +1,38 @@
 local _, ns = ...
 
--- One owner of GroupLootFrame placement. After Blizzard lays the stack out,
--- this file puts the windows on the handle, then List.lua hangs the roll
--- lists under those windows. Lists never SetPoint the loot frames.
+-- One owner of GroupLootFrame placement and the You Won toast. After Blizzard
+-- lays the stack out, this file puts the windows on the handle, then List.lua
+-- hangs the roll lists under those windows. Lists never SetPoint the loot
+-- frames. LootAlertSystem toasts are snapped to a second handle.
 
 local HANDLE_NAME = "LootRollTweaksHandle"
+local WON_HANDLE_NAME = "LootRollTweaksWonHandle"
 local AREA_W = 256
 local AREA_H = 84
+local WON_W = 276
+local WON_H = 96
 local THICK = 3
 local HIT = 6
 local STACK_GAP = 4
+local WON_STACK_GAP = 10
 
 local handle
 local body
 local edgeH
 local edgeV
 local coordBar
+local wonHandle
+local wonBody
+local wonEdgeH
+local wonEdgeV
+local wonCoordBar
 local hooked
 local hookedShows = {}
 local applyingCoords = false
+local applyingWonCoords = false
 local holdPool = {}
 local lingerTicker
+local knownWon = setmetatable({}, { __mode = "k" })
 
 local function FrameUsable(frame)
 	if type(frame) ~= "table" or not ns.CanIndex(frame) then
@@ -103,11 +115,19 @@ local function Pixel(value, fallback)
 	return value
 end
 
-local function BoxHasFocus()
-	if not coordBar then
+local function BarHasFocus(bar)
+	if not bar then
 		return false
 	end
-	return (coordBar.xBox and coordBar.xBox:HasFocus()) or (coordBar.yBox and coordBar.yBox:HasFocus())
+	return (bar.xBox and bar.xBox:HasFocus()) or (bar.yBox and bar.yBox:HasFocus())
+end
+
+local function BoxHasFocus()
+	return BarHasFocus(coordBar)
+end
+
+local function WonBoxHasFocus()
+	return BarHasFocus(wonCoordBar)
 end
 
 local function PaintCoordBar()
@@ -144,6 +164,40 @@ local function SyncCoordSettings()
 	applyingCoords = false
 end
 
+local function PaintWonCoordBar()
+	if not ns.db or not wonCoordBar or WonBoxHasFocus() then
+		return
+	end
+	local x, y = ns.db.wonX, ns.db.wonY
+	if wonHandle and wonHandle.IsMoving and wonHandle:IsMoving() then
+		local _, _, _, fx, fy = wonHandle:GetPoint()
+		fx = ns.ReadableNumber(fx)
+		fy = ns.ReadableNumber(fy)
+		if fx then
+			x = fx
+		end
+		if fy then
+			y = fy
+		end
+	end
+	wonCoordBar.xBox:SetText(tostring(Pixel(x, 0)))
+	wonCoordBar.yBox:SetText(tostring(Pixel(y, 0)))
+end
+
+local function SyncWonCoordSettings()
+	if not ns.db or applyingWonCoords then
+		return
+	end
+	applyingWonCoords = true
+	if ns.wonXSetting then
+		ns.wonXSetting:SetValue(ns.db.wonX)
+	end
+	if ns.wonYSetting then
+		ns.wonYSetting:SetValue(ns.db.wonY)
+	end
+	applyingWonCoords = false
+end
+
 function ns.SaveHandlePosition()
 	if not handle or not ns.db then
 		return
@@ -169,6 +223,31 @@ function ns.SaveHandlePosition()
 	SyncCoordSettings()
 end
 
+function ns.SaveWonHandlePosition()
+	if not wonHandle or not ns.db then
+		return
+	end
+	local point, _, relPoint, x, y = wonHandle:GetPoint()
+	point = ns.ReadableString(point)
+	relPoint = ns.ReadableString(relPoint)
+	x = ns.ReadableNumber(x)
+	y = ns.ReadableNumber(y)
+	if point then
+		ns.db.wonPoint = point
+	end
+	if relPoint then
+		ns.db.wonRelPoint = relPoint
+	end
+	if x then
+		ns.db.wonX = Pixel(x, ns.db.wonX)
+	end
+	if y then
+		ns.db.wonY = Pixel(y, ns.db.wonY)
+	end
+	PaintWonCoordBar()
+	SyncWonCoordSettings()
+end
+
 function ns.PlaceHandle()
 	if not handle or not ns.db then
 		return
@@ -181,8 +260,22 @@ function ns.PlaceHandle()
 	PaintCoordBar()
 end
 
+function ns.PlaceWonHandle()
+	if not wonHandle or not ns.db then
+		return
+	end
+	ns.db.wonX = Pixel(ns.db.wonX, ns.defaults.wonX)
+	ns.db.wonY = Pixel(ns.db.wonY, ns.defaults.wonY)
+	wonHandle:ClearAllPoints()
+	wonHandle:SetPoint(ns.db.wonPoint, UIParent, ns.db.wonRelPoint, ns.db.wonX, ns.db.wonY)
+	SetScaleIfNeeded(wonHandle, ns.db.scale)
+	PaintWonCoordBar()
+end
+
 function ns.ApplyPosition()
 	ns.PlaceHandle()
+	ns.PlaceWonHandle()
+	ns.PlaceWonToasts()
 end
 
 function ns.ResetPosition()
@@ -193,8 +286,14 @@ function ns.ResetPosition()
 	ns.db.relPoint = ns.defaults.relPoint
 	ns.db.x = ns.defaults.x
 	ns.db.y = ns.defaults.y
+	ns.db.wonPoint = ns.defaults.wonPoint
+	ns.db.wonRelPoint = ns.defaults.wonRelPoint
+	ns.db.wonX = ns.defaults.wonX
+	ns.db.wonY = ns.defaults.wonY
 	ns.PlaceHandle()
+	ns.PlaceWonHandle()
 	SyncCoordSettings()
+	SyncWonCoordSettings()
 	ns.ApplyLayout()
 end
 
@@ -409,23 +508,29 @@ local function OnEdgeLeave()
 	GameTooltip:Hide()
 end
 
-local function OnEdgeDragStart()
-	if not handle or not ns.db or ns.db.lockPosition or not ns.db.enabled then
+local function OnEdgeDragStart(self)
+	local mover = self.mover
+	if not mover or not mover.handle or not ns.db or ns.db.lockPosition or not ns.db.enabled then
 		return
 	end
 	GameTooltip:Hide()
-	handle:StartMoving()
-	handle:SetScript("OnUpdate", PaintCoordBar)
+	mover.handle:StartMoving()
+	mover.handle:SetScript("OnUpdate", mover.paint)
 end
 
-local function OnEdgeDragStop()
-	if not handle then
+local function OnEdgeDragStop(self)
+	local mover = self.mover
+	if not mover or not mover.handle then
 		return
 	end
-	handle:SetScript("OnUpdate", nil)
-	handle:StopMovingOrSizing()
-	ns.SaveHandlePosition()
-	ns.ApplyLayout()
+	mover.handle:SetScript("OnUpdate", nil)
+	mover.handle:StopMovingOrSizing()
+	if mover.save then
+		mover.save()
+	end
+	if mover.afterMove then
+		mover.afterMove()
+	end
 end
 
 local function CommitCoordBar()
@@ -439,10 +544,21 @@ local function CommitCoordBar()
 	ns.ApplyLayout()
 end
 
-local function CreateCoordBar(parent, level)
+local function CommitWonCoordBar()
+	if not ns.db or not wonCoordBar then
+		return
+	end
+	ns.db.wonX = Pixel(wonCoordBar.xBox:GetText(), ns.db.wonX)
+	ns.db.wonY = Pixel(wonCoordBar.yBox:GetText(), ns.db.wonY)
+	ns.PlaceWonHandle()
+	SyncWonCoordSettings()
+	ns.PlaceWonToasts()
+end
+
+local function CreateCoordBar(parent, level, anchorBody, commit, paint)
 	local bar = CreateFrame("Frame", nil, parent)
 	bar:SetSize(168, 18)
-	bar:SetPoint("BOTTOMLEFT", body, "TOPLEFT", 0, 4)
+	bar:SetPoint("BOTTOMLEFT", anchorBody, "TOPLEFT", 0, 4)
 	bar:SetFrameLevel(level + 5)
 	bar:EnableMouse(true)
 	local function MakeBox(labelText)
@@ -459,20 +575,20 @@ local function CreateCoordBar(parent, level)
 		bg:SetColorTexture(0, 0, 0, 0.65)
 		bg:SetAllPoints()
 		box:SetScript("OnEnterPressed", function(self)
-			CommitCoordBar()
+			commit()
 			self:ClearFocus()
 		end)
 		box:SetScript("OnEscapePressed", function(self)
 			self.reverting = true
 			self:ClearFocus()
 			self.reverting = false
-			PaintCoordBar()
+			paint()
 		end)
 		box:SetScript("OnEditFocusLost", function(self)
 			if self.reverting then
 				return
 			end
-			CommitCoordBar()
+			commit()
 		end)
 		return label, box
 	end
@@ -487,8 +603,9 @@ local function CreateCoordBar(parent, level)
 	return bar
 end
 
-local function CreateOverlay(parent, alpha)
+local function CreateOverlay(parent, alpha, mover)
 	local frame = CreateFrame("Frame", nil, parent)
+	frame.mover = mover
 	frame:RegisterForDrag("LeftButton")
 	frame:SetScript("OnEnter", OnEdgeEnter)
 	frame:SetScript("OnLeave", OnEdgeLeave)
@@ -499,6 +616,115 @@ local function CreateOverlay(parent, alpha)
 	tex:SetColorTexture(0.05, 0.05, 0.07, alpha)
 	tex:SetAllPoints()
 	return frame
+end
+
+local function RememberWonToast(frame)
+	if FrameUsable(frame) then
+		knownWon[frame] = true
+	end
+end
+
+local function EachWonToast(fn)
+	local seen = {}
+	local function visit(frame)
+		if not FrameUsable(frame) or seen[frame] then
+			return
+		end
+		seen[frame] = true
+		fn(frame)
+	end
+	local system = _G.LootAlertSystem
+	if type(system) == "table" then
+		local pool = system.alertFramePool
+		if type(pool) == "table" and type(pool.EnumerateActive) == "function" then
+			local ok, iter, invariant, var = pcall(pool.EnumerateActive, pool)
+			if ok and type(iter) == "function" then
+				for frame in iter, invariant, var do
+					visit(frame)
+				end
+			end
+		end
+	end
+	for frame in pairs(knownWon) do
+		visit(frame)
+	end
+end
+
+local function HasLiveWonToasts()
+	local live = false
+	EachWonToast(function(frame)
+		if live then
+			return
+		end
+		if frame.IsShown and frame:IsShown() then
+			live = true
+		end
+	end)
+	return live
+end
+
+function ns.PlaceWonToasts()
+	if not ns.db or not ns.db.enabled or not wonHandle then
+		return
+	end
+	local scale = ns.db.scale
+	SetScaleIfNeeded(wonHandle, scale)
+	local prev
+	EachWonToast(function(frame)
+		if not (frame.IsShown and frame:IsShown()) then
+			return
+		end
+		frame:ClearAllPoints()
+		if prev then
+			frame:SetPoint("BOTTOM", prev, "TOP", 0, WON_STACK_GAP)
+		else
+			frame:SetPoint("BOTTOM", wonHandle, "BOTTOM", 0, 0)
+		end
+		SetScaleIfNeeded(frame, scale)
+		prev = frame
+	end)
+end
+
+function ns.ShowTestWonToast()
+	local system = _G.LootAlertSystem
+	if type(system) ~= "table" or type(system.AddAlert) ~= "function" then
+		return false
+	end
+	local link = "|Hitem:8140::::::::1:::::::::|h[Chromite Girdle]|h|r"
+	local ok = pcall(system.AddAlert, system, link, 1, 1, 65)
+	ns.PlaceWonToasts()
+	if ns.RefreshMover then
+		ns.RefreshMover()
+	end
+	return ok
+end
+
+local function RefreshWonMover()
+	if not wonHandle or not ns.db then
+		return
+	end
+	local locked = ns.db.lockPosition
+	local live = HasLiveWonToasts()
+	local show = ns.db.enabled and not locked
+	wonHandle:SetMovable(not locked)
+	if wonBody then
+		wonBody:EnableMouse(show and not live)
+		wonBody:SetShown(show and not live)
+	end
+	if wonEdgeH then
+		wonEdgeH:EnableMouse(show)
+		wonEdgeH:SetShown(show)
+	end
+	if wonEdgeV then
+		wonEdgeV:EnableMouse(show)
+		wonEdgeV:SetShown(show)
+	end
+	if wonCoordBar then
+		wonCoordBar:SetShown(show)
+	end
+	if show then
+		PaintWonCoordBar()
+	end
 end
 
 function ns.RefreshMover()
@@ -536,6 +762,7 @@ function ns.RefreshMover()
 	elseif ns.testMode and ns.RemoveTestDrops then
 		ns.RemoveTestDrops()
 	end
+	RefreshWonMover()
 end
 
 function ns.ApplyLock()
@@ -555,13 +782,19 @@ local function CreateHandle()
 	handle:SetFrameStrata("HIGH")
 	handle:SetClampedToScreen(true)
 	handle:EnableMouse(false)
+	local rollMover = {
+		handle = handle,
+		paint = PaintCoordBar,
+		save = ns.SaveHandlePosition,
+		afterMove = ns.ApplyLayout,
+	}
 	local level = handle:GetFrameLevel()
-	body = CreateOverlay(handle, 0.55)
+	body = CreateOverlay(handle, 0.55, rollMover)
 	body:SetSize(AREA_W, AREA_H)
 	body:SetPoint("TOPLEFT", handle, "TOPLEFT", 0, 0)
 	body:SetFrameLevel(level + 1)
-	edgeH = CreateOverlay(handle, 0.9)
-	edgeV = CreateOverlay(handle, 0.9)
+	edgeH = CreateOverlay(handle, 0.9, rollMover)
+	edgeV = CreateOverlay(handle, 0.9, rollMover)
 	edgeH:SetSize(AREA_W, THICK)
 	edgeH:SetPoint("TOPLEFT", handle, "TOPLEFT", 0, 0)
 	edgeV:SetSize(THICK, AREA_H)
@@ -570,15 +803,52 @@ local function CreateHandle()
 	edgeV:SetHitRectInsets(-HIT, -HIT, -HIT, -HIT)
 	edgeH:SetFrameLevel(level + 3)
 	edgeV:SetFrameLevel(level + 3)
-	coordBar = CreateCoordBar(handle, level)
+	coordBar = CreateCoordBar(handle, level, body, CommitCoordBar, PaintCoordBar)
 	ns.handle = handle
 	ns.moverBody = body
 	ns.PlaceHandle()
 	ns.RefreshMover()
 end
 
+local function CreateWonHandle()
+	if wonHandle then
+		return
+	end
+	wonHandle = CreateFrame("Frame", WON_HANDLE_NAME, UIParent)
+	wonHandle:SetSize(WON_W, WON_H)
+	wonHandle:SetFrameStrata("HIGH")
+	wonHandle:SetClampedToScreen(true)
+	wonHandle:EnableMouse(false)
+	local wonMover = {
+		handle = wonHandle,
+		paint = PaintWonCoordBar,
+		save = ns.SaveWonHandlePosition,
+		afterMove = ns.PlaceWonToasts,
+	}
+	local level = wonHandle:GetFrameLevel()
+	wonBody = CreateOverlay(wonHandle, 0.55, wonMover)
+	wonBody:SetSize(WON_W, WON_H)
+	wonBody:SetPoint("TOPLEFT", wonHandle, "TOPLEFT", 0, 0)
+	wonBody:SetFrameLevel(level + 1)
+	wonEdgeH = CreateOverlay(wonHandle, 0.9, wonMover)
+	wonEdgeV = CreateOverlay(wonHandle, 0.9, wonMover)
+	wonEdgeH:SetSize(WON_W, THICK)
+	wonEdgeH:SetPoint("TOPLEFT", wonHandle, "TOPLEFT", 0, 0)
+	wonEdgeV:SetSize(THICK, WON_H)
+	wonEdgeV:SetPoint("TOPLEFT", wonHandle, "TOPLEFT", 0, 0)
+	wonEdgeH:SetHitRectInsets(-HIT, -HIT, -HIT, -HIT)
+	wonEdgeV:SetHitRectInsets(-HIT, -HIT, -HIT, -HIT)
+	wonEdgeH:SetFrameLevel(level + 3)
+	wonEdgeV:SetFrameLevel(level + 3)
+	wonCoordBar = CreateCoordBar(wonHandle, level, wonBody, CommitWonCoordBar, PaintWonCoordBar)
+	ns.wonHandle = wonHandle
+	ns.PlaceWonHandle()
+	RefreshWonMover()
+end
+
 function ns.EnsureHandle()
 	CreateHandle()
+	CreateWonHandle()
 end
 
 local function PositionWindows()
@@ -674,9 +944,7 @@ function ns.ApplyLayout()
 	if not ns.db or not ns.db.enabled then
 		return
 	end
-	if not handle then
-		CreateHandle()
-	end
+	ns.EnsureHandle()
 	if ns.ExpireDrops then
 		ns.ExpireDrops()
 	end
@@ -688,6 +956,8 @@ function ns.ApplyLayout()
 	if ns.AttachLists then
 		ns.AttachLists()
 	end
+	ns.PlaceWonToasts()
+	RefreshWonMover()
 end
 
 function ns.SetEnabled()
@@ -699,6 +969,9 @@ function ns.SetEnabled()
 		ns.EnsureHandle()
 		if handle then
 			handle:Show()
+		end
+		if wonHandle then
+			wonHandle:Show()
 		end
 		ns.ApplyLayout()
 		return
@@ -718,8 +991,15 @@ function ns.SetEnabled()
 	if handle then
 		handle:Hide()
 	end
+	if wonHandle then
+		wonHandle:Hide()
+	end
 	if type(GroupLootContainer_Update) == "function" then
 		pcall(GroupLootContainer_Update, _G.GroupLootContainer)
+	end
+	local alertFrame = _G.AlertFrame
+	if type(alertFrame) == "table" and type(alertFrame.UpdateAnchors) == "function" then
+		pcall(alertFrame.UpdateAnchors, alertFrame)
 	end
 end
 
@@ -752,4 +1032,18 @@ function ns.InitHooks()
 		frame:HookScript("OnShow", OnLootLayout)
 		frame:HookScript("OnHide", OnLootLayout)
 	end)
+	local function OnWonLayout()
+		ns.PlaceWonToasts()
+		RefreshWonMover()
+	end
+	local alertFrame = _G.AlertFrame
+	if type(alertFrame) == "table" and type(alertFrame.UpdateAnchors) == "function" then
+		hooksecurefunc(alertFrame, "UpdateAnchors", OnWonLayout)
+	end
+	if type(LootWonAlertFrame_SetUp) == "function" then
+		hooksecurefunc("LootWonAlertFrame_SetUp", function(frame)
+			RememberWonToast(frame)
+			OnWonLayout()
+		end)
+	end
 end

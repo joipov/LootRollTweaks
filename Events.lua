@@ -10,6 +10,8 @@ local LOOT_EVENTS = {
 	"CANCEL_LOOT_ROLL",
 	"CANCEL_ALL_LOOT_ROLLS",
 	"LOOT_HISTORY_UPDATE_DROP",
+	"LOOT_ITEM_ROLL_WON",
+	"SHOW_LOOT_TOAST",
 	"PLAYER_ENTERING_WORLD",
 }
 
@@ -70,6 +72,24 @@ end
 
 function handlers.LOOT_HISTORY_UPDATE_DROP(enc, key)
 	ns.OnHistoryDrop(enc, key)
+end
+
+function handlers.LOOT_ITEM_ROLL_WON()
+	if ns.PlaceWonToasts then
+		ns.PlaceWonToasts()
+	end
+	if ns.RefreshMover then
+		ns.RefreshMover()
+	end
+end
+
+function handlers.SHOW_LOOT_TOAST()
+	if ns.PlaceWonToasts then
+		ns.PlaceWonToasts()
+	end
+	if ns.RefreshMover then
+		ns.RefreshMover()
+	end
 end
 
 function handlers.PLAYER_ENTERING_WORLD()
