@@ -42,6 +42,7 @@ function ns.InitOptions()
 
 	local category = Settings.RegisterVerticalLayoutCategory(ns.TITLE)
 	ns.settingsCategory = category
+	local optionSettings = {}
 
 	local function AddCheckbox(var, key, label, tooltip, onChanged)
 		local setting = Settings.RegisterAddOnSetting(
@@ -56,6 +57,7 @@ function ns.InitOptions()
 		if onChanged then
 			setting:SetValueChangedCallback(onChanged)
 		end
+		optionSettings[key] = setting
 		local checkbox = Settings.CreateCheckbox(category, setting, tooltip)
 		return checkbox, setting
 	end
@@ -126,6 +128,7 @@ function ns.InitOptions()
 				ns.ApplyPosition()
 			end
 		end)
+		optionSettings[key] = setting
 		local control
 		local initializer
 		if Settings.CreateElementInitializer then
@@ -243,6 +246,7 @@ function ns.InitOptions()
 		"Scale",
 		ns.defaults.scale
 	)
+	optionSettings.scale = scaleSetting
 	scaleSetting:SetValueChangedCallback(function()
 		ns.db.scale = math.floor((ns.db.scale * 20) + 0.5) / 20
 		if ns.db.scale < 0.5 then
@@ -274,6 +278,7 @@ function ns.InitOptions()
 		"Keep window after roll",
 		ns.defaults.linger
 	)
+	optionSettings.linger = lingerSetting
 	lingerSetting:SetValueChangedCallback(function()
 		ns.db.linger = ns.ClampLinger(ns.db.linger)
 		if ns.ApplyLayout then
@@ -302,6 +307,15 @@ function ns.InitOptions()
 	)
 	local layout = SettingsPanel:GetLayout(category)
 	layout:AddInitializer(resetInitializer)
+	layout:AddInitializer(CreateSettingsButtonInitializer(
+		"Reset settings",
+		"Reset",
+		function()
+			ns.ResetAllSettings()
+		end,
+		"Restore Loot Roll Tweaks settings to their defaults, including both positions.",
+		true
+	))
 
 	GateOn(listsCheckbox)
 	GateOn(lockCheckbox)
@@ -325,10 +339,25 @@ function ns.InitOptions()
 	ns.AddProfileShareButtons(category)
 
 	Settings.RegisterAddOnCategory(category)
+
+	function ns.ResetAllSettings()
+		local db = ns.db
+		local defaults = ns.defaults
+		if not db or not defaults then
+			return
+		end
+		for key, setting in pairs(optionSettings) do
+			local value = defaults[key]
+			if value ~= nil and setting:GetValue() ~= value then
+				setting:SetValue(value)
+			end
+		end
+		ns.Print("Settings reset.")
+	end
 end
 
 local function PrintHelp()
-	ns.Print("/lrt opens settings. /lrt unlock shows the drag areas. Type X and Y on a mover or in settings. Right-click one to lock. /lrt reset restores both default spots. /lrt test shows sample rolls and a You Won toast.")
+	ns.Print("/lrt opens settings. /lrt unlock shows the drag areas. Type X and Y on a mover or in settings. Right-click one to lock. /lrt reset restores both default spots. /lrt defaults restores every setting. /lrt test shows sample rolls and a You Won toast.")
 end
 
 _G.SLASH_LRT1 = "/lrt"
@@ -364,6 +393,13 @@ _G.SlashCmdList.LRT = function(msg)
 	if msg == "reset" then
 		ns.ResetPosition()
 		ns.Print("Position reset.")
+		return
+	end
+	if msg == "defaults" then
+		ns.InitOptions()
+		if ns.ResetAllSettings then
+			ns.ResetAllSettings()
+		end
 		return
 	end
 	if msg == "test" then

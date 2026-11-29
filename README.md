@@ -19,6 +19,7 @@ Target client: World of Warcraft **Forever**, release client (`_forever_`, `## I
 | `/lrt`, `/lootroll` | Open the settings panel |
 | `/lrt unlock` | Toggle the drag area. Right-click the area to lock. |
 | `/lrt reset` | Restore both default spots |
+| `/lrt defaults` | Restore every setting, including both spots |
 | `/lrt test` | Unlock and show sample rolls and a You Won toast |
 | `/lrt help` | List these commands |
 

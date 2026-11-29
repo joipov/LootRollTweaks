@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.10
+
+Settings can be restored to defaults without touching the position-only reset.
+
+### Added
+
+- **Reset settings** in the panel, and `/lrt defaults`. `/lrt reset` still restores only the two default spots.
+
 ## 1.0.9
 
 The You Won toast has its own mover, separate from the Need / Greed stack.
