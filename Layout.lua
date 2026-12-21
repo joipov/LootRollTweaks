@@ -427,13 +427,25 @@ local function CreateHold()
 	return frame
 end
 
-local function AcquireHold()
+-- Layout runs every 0.25s while drops linger. A bar stays with its drop and
+-- stays shown between passes, since hiding it under the mouse closes its tooltip.
+local function AcquireHold(drop)
+	local free
 	for i = 1, #holdPool do
 		local frame = holdPool[i]
 		if not frame.inUse then
-			frame.inUse = true
-			return frame
+			if frame.drop == drop then
+				frame.inUse = true
+				return frame
+			end
+			if not free and not frame.drop then
+				free = frame
+			end
 		end
+	end
+	if free then
+		free.inUse = true
+		return free
 	end
 	local frame = CreateHold()
 	frame.inUse = true
@@ -441,14 +453,26 @@ local function AcquireHold()
 	return frame
 end
 
-local function ReleaseHolds()
+local function MarkHoldsUnused()
+	for i = 1, #holdPool do
+		holdPool[i].inUse = false
+	end
+end
+
+local function HideUnusedHolds()
 	for i = 1, #holdPool do
 		local frame = holdPool[i]
-		frame.inUse = false
-		frame.drop = nil
-		frame:Hide()
-		frame:ClearAllPoints()
+		if not frame.inUse and frame.drop then
+			frame.drop = nil
+			frame:Hide()
+			frame:ClearAllPoints()
+		end
 	end
+end
+
+local function ReleaseHolds()
+	MarkHoldsUnused()
+	HideUnusedHolds()
 end
 
 local function FillHold(frame, drop)
@@ -506,6 +530,18 @@ end
 
 local function OnEdgeLeave()
 	GameTooltip:Hide()
+end
+
+-- GameTooltip is shared with the whole UI. Only close it when a mover owns it.
+local function HideMoverTooltip()
+	local owner = GameTooltip:GetOwner()
+	if not owner then
+		return
+	end
+	if owner == body or owner == edgeH or owner == edgeV
+		or owner == wonBody or owner == wonEdgeH or owner == wonEdgeV then
+		GameTooltip:Hide()
+	end
 end
 
 local function OnEdgeDragStart(self)
@@ -751,7 +787,7 @@ function ns.RefreshMover()
 		coordBar:SetShown(show)
 	end
 	if locked then
-		GameTooltip:Hide()
+		HideMoverTooltip()
 	else
 		PaintCoordBar()
 	end
@@ -863,7 +899,7 @@ local function PositionWindows()
 		SetScaleIfNeeded(container, scale)
 	end
 
-	ReleaseHolds()
+	MarkHoldsUnused()
 	local slots = {}
 	local seen = {}
 	local unmatchedFrames = {}
@@ -902,7 +938,7 @@ local function PositionWindows()
 			local drop = ns.drops[i]
 			if not seen[drop] and ns.IsVisibleDrop and ns.IsVisibleDrop(drop) then
 				if not LiveFrameForDrop(drop) then
-					local hold = AcquireHold()
+					local hold = AcquireHold(drop)
 					FillHold(hold, drop)
 					slots[#slots + 1] = { parent = hold, drop = drop, live = false }
 					seen[drop] = true
@@ -914,6 +950,8 @@ local function PositionWindows()
 			slots[#slots + 1] = { parent = unmatchedFrames[i], drop = nil, live = true }
 		end
 	end
+
+	HideUnusedHolds()
 
 	local offset = 0
 	for i = 1, #slots do

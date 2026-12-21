@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.12
+
+Item tooltips stay open while rolls are running.
+
+### Fixed
+
+- Layout updates no longer close tooltips that belong to other parts of the UI.
+- The leftover name bars stay shown between updates, so their tooltips no longer flicker away.
+
 ## 1.0.11
 
 The X and Y settings rows no longer break the Blizzard settings list.
