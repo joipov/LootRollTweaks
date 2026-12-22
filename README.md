@@ -36,6 +36,7 @@ Loaded in TOC order; modules communicate only through the shared `ns` table.
 | `List.lua` | Lists hung under each roll window |
 | `MinimapButton.lua` | LibDBIcon launcher or built-in button, addon compartment |
 | `Events.lua` | Event frame |
+| `Profile.lua` | Settings export and import as a string |
 | `Options.lua` | Settings panel, slash commands |
 
 ## Development

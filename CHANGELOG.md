@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.13
+
+Maintenance release. Nothing changes in play.
+
+### Removed
+
+- Internal helpers that nothing called.
+
 ## 1.0.12
 
 Item tooltips stay open while rolls are running.

@@ -149,12 +149,6 @@ test("PlainName strips colors, links, and realm", function()
 	eq(ns.PlainName(""), nil)
 end)
 
-test("JoinForeverName keeps the surname", function()
-	eq(ns.JoinForeverName("Joi", "Goth"), "Joi Goth")
-	eq(ns.JoinForeverName("Joi", ""), "Joi")
-	eq(ns.JoinForeverName("Joi", nil), "Joi")
-end)
-
 test("ItemID reads the item number", function()
 	eq(ns.ItemID("|Hitem:8140::::::::42:::::::::|h[Chromite Girdle]|h|r"), 8140)
 	eq(ns.ItemID("not a link"), nil)

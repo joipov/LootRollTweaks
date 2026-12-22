@@ -36,8 +36,7 @@ function ns.ItemID(link)
 	return tonumber(link:match("item:(%-?%d+)"))
 end
 
--- Strips colors, player links, and a trailing realm. Forever surnames stay
--- until JoinForeverName puts them back.
+-- Strips colors, player links, and a trailing realm. Forever surnames stay.
 function ns.PlainName(name)
 	name = ns.ReadableString(name)
 	if not name then
@@ -51,29 +50,6 @@ function ns.PlainName(name)
 		return nil
 	end
 	return name
-end
-
-function ns.JoinForeverName(first, surname)
-	first = ns.PlainName(first)
-	if not first then
-		return nil
-	end
-	surname = ns.ReadableString(surname)
-	if type(surname) == "string" then
-		surname = surname:match("^%s*(.-)%s*$")
-	end
-	if not surname or surname == "" then
-		return first
-	end
-	local sep = " "
-	local consts = Constants and Constants.CharacterNameSeparatorConsts
-	if type(consts) == "table" then
-		local named = ns.ReadableString(consts.CHARACTERNAME_SURNAME_SEPARATOR)
-		if named then
-			sep = named
-		end
-	end
-	return first .. sep .. surname
 end
 
 -- Forever names the pick; NoRoll is "has not clicked yet". Do not treat 4 as
@@ -583,9 +559,4 @@ function ns.RemoveTestDrops()
 		end
 	end
 	ns.drops = keep
-end
-
-function ns.ClearTestDrops()
-	ns.RemoveTestDrops()
-	Notify()
 end

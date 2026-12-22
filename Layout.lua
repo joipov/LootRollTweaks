@@ -841,7 +841,6 @@ local function CreateHandle()
 	edgeV:SetFrameLevel(level + 3)
 	coordBar = CreateCoordBar(handle, level, body, CommitCoordBar, PaintCoordBar)
 	ns.handle = handle
-	ns.moverBody = body
 	ns.PlaceHandle()
 	ns.RefreshMover()
 end
@@ -877,7 +876,6 @@ local function CreateWonHandle()
 	wonEdgeH:SetFrameLevel(level + 3)
 	wonEdgeV:SetFrameLevel(level + 3)
 	wonCoordBar = CreateCoordBar(wonHandle, level, wonBody, CommitWonCoordBar, PaintWonCoordBar)
-	ns.wonHandle = wonHandle
 	ns.PlaceWonHandle()
 	RefreshWonMover()
 end
