@@ -156,11 +156,6 @@ function ns.NewDrop(link)
 	return drop
 end
 
-function ns.ClearDrops()
-	ns.drops = {}
-	nextDropID = 0
-end
-
 function ns.FindDropByRollID(rollID)
 	if rollID == nil then
 		return nil

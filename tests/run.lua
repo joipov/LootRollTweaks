@@ -222,7 +222,7 @@ test("IsVisibleDrop stays until linger after the winner", function()
 end)
 
 test("FindRecentDropByItemID finds a drop after you click", function()
-	ns.ClearDrops()
+	ns.drops = {}
 	local drop = ns.NewDrop("|Hitem:7909::::::::1:::::::::|h[Aquamarine]|h|r")
 	drop.open = false
 	drop.rollID = 9
@@ -231,7 +231,7 @@ test("FindRecentDropByItemID finds a drop after you click", function()
 end)
 
 test("OnHistoryDrop after click still fills the same drop", function()
-	ns.ClearDrops()
+	ns.drops = {}
 	ns.db = { linger = 5 }
 	local drop = ns.NewDrop("|Hitem:7909::::::::1:::::::::|h[Aquamarine]|h|r")
 	drop.open = false
