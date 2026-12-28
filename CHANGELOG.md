@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.15
+
+Profile strings are read as data, and reset restores the positions.
+
+### Fixed
+
+- Importing a profile string only reads data now. Before, a pasted string ran as Lua code.
+- X and Y boxes in settings always change their own setting. Blizzard reuses settings rows between addons, so a box could write to another row's setting.
+- The X and Y numbers follow the mover while you drag it.
+- **Reset settings** and `/lrt defaults` also restore both positions after you dragged them.
+- Turning the addon off gives Blizzard's loot windows their normal size back.
+
+### Changed
+
+- Less work while rolls are running.
+
 ## 1.0.14
 
 Maintenance release. Nothing changes in play.

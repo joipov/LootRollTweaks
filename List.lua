@@ -127,21 +127,12 @@ function ns.HideLists()
 end
 
 local function ListHeight(drop)
-	local players = drop and ns.SortPlayers(drop.players) or {}
-	local rows = #players
-	if rows == 0 then
-		rows = 1
-	end
-	return LIST_PAD * 2 + rows * ROW_HEIGHT
+	return LIST_PAD * 2 + math.max(#drop.players, 1) * ROW_HEIGHT
 end
 
 local function FillList(frame, drop)
 	local players = ns.SortPlayers(drop.players)
-	local rows = #players
-	if rows == 0 then
-		rows = 1
-	end
-	EnsureRows(frame, rows)
+	EnsureRows(frame, math.max(#players, 1))
 	frame:SetHeight(ListHeight(drop))
 	for i = 1, #frame.rows do
 		local fs = frame.rows[i]
@@ -177,21 +168,6 @@ function ns.ListHeightForDrop(drop)
 	return ListHeight(drop)
 end
 
-function ns.ListHeightForFrame(frame)
-	if not ns.db or not ns.db.showLists then
-		return 0
-	end
-	local rollID = ns.ReadRollID(frame)
-	local drop = rollID and ns.FindDropByRollID(rollID)
-	if not drop and ns.testMode then
-		return LIST_PAD * 2 + ROW_HEIGHT * 3
-	end
-	if not drop then
-		return 0
-	end
-	return ListHeight(drop) + 2
-end
-
 function ns.PrepareLists()
 	ReleaseAll()
 end
@@ -212,45 +188,16 @@ function ns.AttachLists()
 		return
 	end
 	local hung = 0
-	local demoIndex = 0
-	local slots = ns.stackSlots
-	if type(slots) == "table" and #slots > 0 then
-		for i = 1, #slots do
-			local slot = slots[i]
-			local drop = slot.drop
-			if not drop and ns.testMode and slot.live then
-				local demos = DemoDrops()
-				demoIndex = demoIndex + 1
-				drop = demos[demoIndex]
-			end
-			if drop then
-				local list = Acquire()
-				FillList(list, drop)
-				list.canDismiss = slot.live == false
-				HangUnder(list, slot.parent)
-				hung = hung + 1
-			end
-		end
-	else
-		ns.EachLootFrame(function(frame)
-			if not (frame.IsShown and frame:IsShown()) then
-				return
-			end
-			local rollID = ns.ReadRollID(frame)
-			local drop = rollID and ns.FindDropByRollID(rollID)
-			if not drop and ns.testMode then
-				local demos = DemoDrops()
-				demoIndex = demoIndex + 1
-				drop = demos[demoIndex]
-			end
-			if not drop then
-				return
-			end
+	local slots = ns.stackSlots or {}
+	for i = 1, #slots do
+		local slot = slots[i]
+		if slot.drop then
 			local list = Acquire()
-			FillList(list, drop)
-			HangUnder(list, frame)
+			FillList(list, slot.drop)
+			list.canDismiss = not slot.live
+			HangUnder(list, slot.parent)
 			hung = hung + 1
-		end)
+		end
 	end
 	if hung == 0 and ns.testMode then
 		local parent = ns.MoverHangParent and ns.MoverHangParent() or ns.handle

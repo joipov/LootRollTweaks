@@ -240,7 +240,6 @@ function ns.ApplyHistoryInfo(drop, info)
 						kind = ns.KindFromState(row.state),
 						roll = ns.ReadableNumber(row.roll),
 						winner = row.isWinner == true,
-						isSelf = row.isSelf == true or nil,
 					}
 				end
 			end

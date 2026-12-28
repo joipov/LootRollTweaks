@@ -68,10 +68,6 @@ local function EachLootFrame(fn)
 	end
 end
 
-function ns.EachLootFrame(fn)
-	EachLootFrame(fn)
-end
-
 function ns.ReadRollID(frame)
 	if not FrameUsable(frame) then
 		return nil
@@ -135,7 +131,7 @@ local function PaintCoordBar()
 		return
 	end
 	local x, y = ns.db.x, ns.db.y
-	if handle and handle.IsMoving and handle:IsMoving() then
+	if handle and handle.isMoving then
 		local _, _, _, fx, fy = handle:GetPoint()
 		fx = ns.ReadableNumber(fx)
 		fy = ns.ReadableNumber(fy)
@@ -169,7 +165,7 @@ local function PaintWonCoordBar()
 		return
 	end
 	local x, y = ns.db.wonX, ns.db.wonY
-	if wonHandle and wonHandle.IsMoving and wonHandle:IsMoving() then
+	if wonHandle and wonHandle.isMoving then
 		local _, _, _, fx, fy = wonHandle:GetPoint()
 		fx = ns.ReadableNumber(fx)
 		fy = ns.ReadableNumber(fy)
@@ -551,6 +547,7 @@ local function OnEdgeDragStart(self)
 	end
 	GameTooltip:Hide()
 	mover.handle:StartMoving()
+	mover.handle.isMoving = true
 	mover.handle:SetScript("OnUpdate", mover.paint)
 end
 
@@ -561,6 +558,7 @@ local function OnEdgeDragStop(self)
 	end
 	mover.handle:SetScript("OnUpdate", nil)
 	mover.handle:StopMovingOrSizing()
+	mover.handle.isMoving = false
 	if mover.save then
 		mover.save()
 	end
@@ -916,36 +914,30 @@ local function PositionWindows()
 	end)
 	-- Forever can hide rollID. Pair leftover live windows with open drops
 	-- instead of drawing a second empty bar on top of the real one.
-	if ns.drops then
-		local openUnseen = {}
-		for i = 1, #ns.drops do
-			local drop = ns.drops[i]
-			if not seen[drop] and drop.open and not drop.demo then
-				openUnseen[#openUnseen + 1] = drop
+	local openUnseen = {}
+	for i = 1, #ns.drops do
+		local drop = ns.drops[i]
+		if not seen[drop] and drop.open and not drop.demo then
+			openUnseen[#openUnseen + 1] = drop
+		end
+	end
+	local paired = math.min(#unmatchedFrames, #openUnseen)
+	for i = 1, paired do
+		slots[#slots + 1] = { parent = unmatchedFrames[i], drop = openUnseen[i], live = true }
+		seen[openUnseen[i]] = true
+	end
+	for i = paired + 1, #unmatchedFrames do
+		slots[#slots + 1] = { parent = unmatchedFrames[i], drop = nil, live = true }
+	end
+	for i = 1, #ns.drops do
+		local drop = ns.drops[i]
+		if not seen[drop] and ns.IsVisibleDrop and ns.IsVisibleDrop(drop) then
+			if not LiveFrameForDrop(drop) then
+				local hold = AcquireHold(drop)
+				FillHold(hold, drop)
+				slots[#slots + 1] = { parent = hold, drop = drop, live = false }
+				seen[drop] = true
 			end
-		end
-		local paired = math.min(#unmatchedFrames, #openUnseen)
-		for i = 1, paired do
-			slots[#slots + 1] = { parent = unmatchedFrames[i], drop = openUnseen[i], live = true }
-			seen[openUnseen[i]] = true
-		end
-		for i = paired + 1, #unmatchedFrames do
-			slots[#slots + 1] = { parent = unmatchedFrames[i], drop = nil, live = true }
-		end
-		for i = 1, #ns.drops do
-			local drop = ns.drops[i]
-			if not seen[drop] and ns.IsVisibleDrop and ns.IsVisibleDrop(drop) then
-				if not LiveFrameForDrop(drop) then
-					local hold = AcquireHold(drop)
-					FillHold(hold, drop)
-					slots[#slots + 1] = { parent = hold, drop = drop, live = false }
-					seen[drop] = true
-				end
-			end
-		end
-	else
-		for i = 1, #unmatchedFrames do
-			slots[#slots + 1] = { parent = unmatchedFrames[i], drop = nil, live = true }
 		end
 	end
 
@@ -968,8 +960,6 @@ local function PositionWindows()
 		local listHeight = 0
 		if slot.drop and ns.ListHeightForDrop then
 			listHeight = ns.ListHeightForDrop(slot.drop) + 2
-		elseif slot.live and ns.ListHeightForFrame then
-			listHeight = ns.ListHeightForFrame(frame)
 		end
 		offset = offset + height + listHeight + STACK_GAP
 	end
@@ -993,7 +983,6 @@ function ns.ApplyLayout()
 		ns.AttachLists()
 	end
 	ns.PlaceWonToasts()
-	RefreshWonMover()
 end
 
 function ns.SetEnabled()
@@ -1030,6 +1019,13 @@ function ns.SetEnabled()
 	if wonHandle then
 		wonHandle:Hide()
 	end
+	-- Blizzard places its own windows again, at its own size.
+	local function ResetScale(frame)
+		SetScaleIfNeeded(frame, 1)
+	end
+	ResetScale(_G.GroupLootContainer)
+	EachLootFrame(ResetScale)
+	EachWonToast(ResetScale)
 	if type(GroupLootContainer_Update) == "function" then
 		pcall(GroupLootContainer_Update, _G.GroupLootContainer)
 	end

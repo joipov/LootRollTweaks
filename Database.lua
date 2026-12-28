@@ -112,9 +112,6 @@ function ns.ImportLootRollMover(db, lrmdb)
 		return db
 	end
 	local layout = lrmdb.LootRollMoverAnchor_Frame
-	if type(layout) ~= "table" then
-		layout = lrmdb["LootRollMoverAnchor_Frame"]
-	end
 	if type(layout) == "table" then
 		if type(layout.point) == "string" then
 			db.point = layout.point
