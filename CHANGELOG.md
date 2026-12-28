@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.14
+
+Maintenance release. Nothing changes in play.
+
+### Changed
+
+- The release build uses the current GitHub checkout action.
+
 ## 1.0.13
 
 Maintenance release. Nothing changes in play.
