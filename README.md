@@ -45,7 +45,7 @@ The repository lives outside the game folder; the AddOns entry is a
 directory junction to it:
 
 ```
-mklink /J "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\LootRollTweaks" "D:\Repos\Joipov\LootRollTweaks"
+mklink /J "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\LootRollTweaks" "E:\Development\Joipov\LootRollTweaks"
 ```
 
 The same link works under `_classic_beta_` if the old beta client is still installed.
